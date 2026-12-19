@@ -17,7 +17,7 @@ jobs:
           mkdir -p /tmp/nasser-source
           unzip -oq Nasser-Social-AI-starter.zip -d /tmp/nasser-source
           test -f /tmp/nasser-source/nasser-social-ai/package.json
-          cp -a /tmp/nasser-source/nasser-social-ai/. .
+          find /tmp/nasser-source/nasser-social-ai -mindepth 1 -maxdepth 1 ! -name .github -exec cp -a {} . \;
           rm -f Nasser-Social-AI-starter.zip
       - name: Commit extracted source
         run: |
