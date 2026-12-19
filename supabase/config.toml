@@ -1,0 +1,2 @@
+[functions.content-assistant]
+verify_jwt = true
