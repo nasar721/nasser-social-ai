@@ -1,0 +1,101 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { supabase } from './supabase';
+
+type Account = {
+  id: string;
+  display_name: string;
+  external_account_id: string;
+  connection_status: string;
+  connected_at: string | null;
+};
+
+export default function MastodonPanel({ user }: { user: User | null }) {
+  const [instance, setInstance] = useState('https://mastodon.social');
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('سجّل الدخول أولًا لعرض الحسابات المرتبطة.');
+
+  const refresh = useCallback(async () => {
+    if (!user) {
+      setAccounts([]);
+      setStatus('سجّل الدخول أولًا لربط حساب Mastodon.');
+      return;
+    }
+    setBusy(true);
+    const { data, error } = await supabase.functions.invoke('mastodon-oauth', {
+      body: { action: 'status' },
+    });
+    setBusy(false);
+    if (error) {
+      setStatus('تعذر جلب حالة الربط. تحقق من تسجيل الدخول ثم أعد المحاولة.');
+      return;
+    }
+    const list = Array.isArray(data?.accounts) ? data.accounts as Account[] : [];
+    setAccounts(list);
+    setStatus(list.length ? 'تم العثور على حسابات مرتبطة.' : 'لا يوجد حساب Mastodon مرتبط حتى الآن.');
+  }, [user?.id]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  async function connect() {
+    if (!user) {
+      setStatus('سجّل الدخول إلى التطبيق أولًا.');
+      return;
+    }
+    let normalized = instance.trim();
+    if (!/^https:\/\//i.test(normalized)) normalized = 'https://' + normalized;
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== 'https:' || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+        throw new Error('invalid');
+      }
+      normalized = parsed.origin;
+    } catch {
+      setStatus('أدخل عنوان خادم صحيحًا يبدأ بـ https://');
+      return;
+    }
+    setBusy(true);
+    const { data, error } = await supabase.functions.invoke('mastodon-oauth', {
+      body: { action: 'start', instance_url: normalized },
+    });
+    setBusy(false);
+    if (error || !data?.authorization_url) {
+      setStatus('تعذر بدء التفويض. تحقق من إعدادات OAuth في الخادم.');
+      return;
+    }
+    window.location.assign(data.authorization_url);
+  }
+
+  async function disconnect(accountId: string) {
+    if (!window.confirm('هل تريد فصل حساب Mastodon هذا؟')) return;
+    setBusy(true);
+    const { error } = await supabase.functions.invoke('mastodon-oauth', {
+      body: { action: 'disconnect', account_id: accountId },
+    });
+    setBusy(false);
+    if (error) {
+      setStatus('تعذر فصل الحساب. أعد المحاولة.');
+      return;
+    }
+    setStatus('تم فصل الحساب.');
+    await refresh();
+  }
+
+  return <section className="panel settings-panel" style={{ marginBottom: 18 }}>
+    <h3>Mastodon</h3>
+    <p>اربط حسابك بتفويض رسمي. لا تطلب هذه العملية كلمة مرور Mastodon داخل التطبيق.</p>
+    <div className="settings-actions">
+      <input type="url" value={instance} onChange={e => setInstance(e.target.value)} placeholder="https://mastodon.social" aria-label="عنوان خادم Mastodon" />
+      <button className="primary" disabled={busy || !user} onClick={() => void connect()}>
+        {busy ? 'جارٍ التنفيذ...' : 'ربط حساب Mastodon'}
+      </button>
+      <button className="outline" disabled={busy || !user} onClick={() => void refresh()}>تحديث الحالة</button>
+    </div>
+    <span className="status">{status}</span>
+    {accounts.map(account => <div className="post-row" key={account.id}>
+      <div><b>{account.display_name}</b><p>معرّف الحساب: {account.external_account_id} · {account.connection_status === 'connected' ? 'متصل' : 'غير متصل'}</p></div>
+      <button className="outline danger" disabled={busy} onClick={() => void disconnect(account.id)}>فصل الحساب</button>
+    </div>)}
+  </section>;
+}
