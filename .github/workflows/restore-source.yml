@@ -1,0 +1,29 @@
+name: Restore application source
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/restore-source.yml"
+permissions:
+  contents: write
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Restore starter project files
+        run: |
+          test -f Nasser-Social-AI-starter.zip
+          mkdir -p /tmp/nasser-starter
+          unzip -oq Nasser-Social-AI-starter.zip -d /tmp/nasser-starter
+          cp -a /tmp/nasser-starter/nasser-social-ai/. .
+          rm -f Nasser-Social-AI-starter.zip
+          git add -A
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Restore Nasser Social AI application source"
+            git push
+          fi
