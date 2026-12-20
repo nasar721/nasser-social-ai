@@ -9,6 +9,7 @@ const META_SCOPES = [
   'pages_show_list',
   'pages_read_engagement',
   'pages_manage_posts',
+  'read_insights',
 ].join(',');
 
 type ConnectedTarget = { id: string; display_name: string; external_account_id: string };
@@ -176,7 +177,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       <Facebook size={24} />
       <div>
         <h3 style={{ margin: 0 }}>Facebook Pages</h3>
-        <p style={{ margin: '4px 0 0' }}>ربط رسمي بهوية Facebook واختيار الصفحة المصرح بإدارتها.</p>
+        <p style={{ margin: '4px 0 0' }}>ربط رسمي بصفحات Facebook مع صلاحيات النشر وقراءة التحليلات.</p>
       </div>
     </div>
     <div className="settings-actions" style={{ marginTop: 14 }}>
