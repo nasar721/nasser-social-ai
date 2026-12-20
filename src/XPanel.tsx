@@ -55,7 +55,7 @@ export default function XPanel({ user }: { user: User | null }) {
     if (error) {
       setStatus(error.message.toLowerCase().includes('manual')
         ? 'يتطلب ربط الحساب تفعيل ربط الهويات يدويًا في إعدادات Auth داخل Supabase.'
-        : 'تعذر بدء ربط X. تحقق من تفعيل مزوّد X OAuth 2.0 وإعدادات التطبيق في Meta/Supabase.');
+        : 'تعذر بدء ربط X. تحقق من تفعيل مزوّد X OAuth 2.0 وإعدادات التطبيق في X وSupabase.');
     }
   }
 
