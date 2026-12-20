@@ -24,8 +24,8 @@ function parseCSV(text: string): Post[] {
 
 function assessDraft(text:string){
  const value=text.trim();
- const lines=value.split(/\\r?\\n/).map(line=>line.trim()).filter(Boolean);
- const hashtags=[...value.matchAll(/#[\\p{L}\\p{N}_]+/gu)].map(match=>match[0].toLowerCase());
+ const lines=value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+ const hashtags=[...value.matchAll(/#[\p{L}\p{N}_]+/gu)].map(match=>match[0].toLowerCase());
  const unique=new Set(hashtags);
  const checks=[
   {label:'افتتاحية واضحة',ok:!!lines[0]&&lines[0].length>=12&&lines[0].length<=150,tip:'ابدأ بسؤال أو فائدة واضحة تلفت الانتباه.'},
@@ -35,7 +35,7 @@ function assessDraft(text:string){
   {label:'وسوم غير مكررة',ok:hashtags.length===unique.size,tip:'احذف الوسوم المكررة، واستخدم الوسوم المرتبطة بالموضوع فقط.'},
   {label:'عدد وسوم معتدل',ok:hashtags.length<=5,tip:'قلّل الوسوم إلى الأكثر صلة بدل حشدها.'},
  ];
- return {checks,score:Math.round(checks.filter(item=>item.ok).length/checks.length*100),hashtags:hashtags.length,links:(value.match(/https?:\\/\\//gi)||[]).length};
+ return {checks,score:Math.round(checks.filter(item=>item.ok).length/checks.length*100),hashtags:hashtags.length,links:(value.match(/https?:\/\///gi)||[]).length};
 }
 \nexport default function App(){
  const [active,setActive]=useState<string>('نظرة عامة');
