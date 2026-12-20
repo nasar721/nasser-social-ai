@@ -7,6 +7,7 @@ const GRAPH_VERSION = Deno.env.get("META_GRAPH_API_VERSION") ?? "v27.0";
 const ALLOWED_ORIGINS = new Set([
   "https://nasser-social-ai.vercel.app",
   "https://nasser-social-ai-git-feat-meta-page-connection-nasar721.vercel.app",
+  "https://nasser-social-ai-git-feat-meta-adkar-publishing-nasar721.vercel.app",
   "https://nasser-social-khj04v5um-nasar721.vercel.app",
 ]);
 const TARGET_ACCOUNT_IDS = [
