@@ -79,6 +79,32 @@ export default function MastodonPanel({ user }: { user: User | null }) {
     setActivityStatus(kind === 'statuses' ? 'تم تحديث المنشورات.' : 'تم تحديث الإشعارات.');
   }
 
+  async function loadDashboard() {
+    if (!activeAccount) return;
+    setBusy(true);
+    setActivityStatus('جارٍ تحديث المنشورات والإشعارات...');
+    const [statusesResult, notificationsResult] = await Promise.all([
+      supabase.functions.invoke('mastodon-oauth', {
+        body: { action: 'statuses', account_id: activeAccount.id },
+      }),
+      supabase.functions.invoke('mastodon-oauth', {
+        body: { action: 'notifications', account_id: activeAccount.id },
+      }),
+    ]);
+    setBusy(false);
+    if (statusesResult.error || statusesResult.data?.error || notificationsResult.error || notificationsResult.data?.error) {
+      setActivityStatus('تعذر تحديث كل البيانات. يمكنك إعادة المحاولة.');
+      return;
+    }
+    setPosts(Array.isArray(statusesResult.data?.statuses) ? statusesResult.data.statuses : []);
+    setNotifications(Array.isArray(notificationsResult.data?.notifications) ? notificationsResult.data.notifications : []);
+    setActivityStatus('تم تحديث المنشورات والإشعارات معًا.');
+  }
+
+  useEffect(() => {
+    if (activeAccount?.id) void loadDashboard();
+  }, [activeAccount?.id]);
+
   function saveDraft() {
     try {
       localStorage.setItem('nasser-mastodon-draft', draft);
@@ -177,20 +203,23 @@ export default function MastodonPanel({ user }: { user: User | null }) {
     {activeAccount && <div style={{ marginTop: 22, display: 'grid', gap: 14 }}>
       <h4>إدارة Mastodon</h4>
       <div className="settings-actions">
+        <button className="primary" disabled={busy} onClick={() => void loadDashboard()}>تحديث الكل</button>
         <button className="outline" disabled={busy} onClick={() => void loadActivity('statuses')}>آخر المنشورات</button>
         <button className="outline" disabled={busy} onClick={() => void loadActivity('notifications')}>الإشعارات</button>
       </div>
       <p className="status" aria-live="polite">{activityStatus}</p>
-      {posts.length > 0 && <div>
+      <div>
         <h4>المنشورات الأخيرة</h4>
+        {posts.length === 0 && <p className="muted">لا توجد منشورات لعرضها حاليًا، أو لم يتم تحميلها بعد.</p>}
         {posts.map(post => <article className="post-row" key={post.id} style={{ display:'block', marginBottom:8 }}>
           <p>{post.content || 'منشور بدون نص'}</p>
           <small>{post.created_at ? new Date(post.created_at).toLocaleString() : ''} · ردود {post.replies_count} · إعجابات {post.favourites_count} · إعادة نشر {post.reblogs_count}</small>
           {post.url && <p><a href={post.url} target="_blank" rel="noreferrer">فتح المنشور</a></p>}
         </article>)}
       </div>}
-      {notifications.length > 0 && <div>
+      <div>
         <h4>الإشعارات الأخيرة</h4>
+        {notifications.length === 0 && <p className="muted">لا توجد إشعارات لعرضها حاليًا، أو لم يتم تحميلها بعد.</p>}
         {notifications.map(note => <article className="post-row" key={note.id} style={{ display:'block', marginBottom:8 }}>
           <b>{note.account.display_name || note.account.acct}</b>
           <p>{note.type === 'follow' ? 'بدأ بمتابعتك' : note.type === 'favourite' ? 'أعجب بمنشورك' : note.type === 'reblog' ? 'أعاد نشر منشورك' : note.type === 'mention' ? 'أشار إليك' : note.type}</p>
