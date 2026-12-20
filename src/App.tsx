@@ -35,7 +35,7 @@ function assessDraft(text:string){
   {label:'وسوم غير مكررة',ok:hashtags.length===unique.size,tip:'احذف الوسوم المكررة، واستخدم الوسوم المرتبطة بالموضوع فقط.'},
   {label:'عدد وسوم معتدل',ok:hashtags.length<=5,tip:'قلّل الوسوم إلى الأكثر صلة بدل حشدها.'},
  ];
- return {checks,score:Math.round(checks.filter(item=>item.ok).length/checks.length*100),hashtags:hashtags.length,links:(value.match(/https?:\/\///gi)||[]).length};
+ return {checks,score:Math.round(checks.filter(item=>item.ok).length/checks.length*100),hashtags:hashtags.length,links:(value.split("https://").length-1+value.split("http://").length-1)};
 }
 export default function App(){
  const [active,setActive]=useState<string>('نظرة عامة');
