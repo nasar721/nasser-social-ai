@@ -81,7 +81,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       setStatus('لم نعثر على رمز Facebook في الجلسة الحالية. أعد ربط Facebook ووافق على صلاحيات الصفحات.');
       return;
     }
-    const { data, error } = await supabase.functions.invoke('meta-pages', {
+    const { data, error } = await supabase.functions.invoke('hyper-function', {
       body: { action: 'list_pages', user_access_token: providerToken },
     });
     setBusy(false);
@@ -110,7 +110,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       setStatus('انتهت صلاحية جلسة Facebook. أعد ربط الهوية ثم حاول مجددًا.');
       return;
     }
-    const { data, error } = await supabase.functions.invoke('meta-pages', {
+    const { data, error } = await supabase.functions.invoke('hyper-function', {
       body: { action: 'select_page', user_access_token: providerToken, page_id: page.id },
     });
     setBusy(false);
