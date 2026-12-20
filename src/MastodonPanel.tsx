@@ -18,6 +18,11 @@ export default function MastodonPanel({ user }: { user: User | null }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('سجّل الدخول أولًا لعرض الحسابات المرتبطة.');
+  const [posts, setPosts] = useState<Array<{id:string;content:string;created_at:string|null;url:string|null;replies_count:number;favourites_count:number;reblogs_count:number}>>([]);
+  const [notifications, setNotifications] = useState<Array<{id:string;type:string;created_at:string|null;account:{acct:string;display_name:string};status:{content:string;url:string|null}|null}>>([]);
+  const [draft, setDraft] = useState('');
+  const [activityStatus, setActivityStatus] = useState('');
+  const activeAccount = accounts.find(a => a.connection_status === 'connected');
 
   const refresh = useCallback(async () => {
     if (!user) {
@@ -53,6 +58,54 @@ export default function MastodonPanel({ user }: { user: User | null }) {
   }, [user?.id]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    try { setDraft(localStorage.getItem('nasser-mastodon-draft') || ''); } catch { /* storage may be unavailable */ }
+  }, []);
+
+  async function loadActivity(kind: 'statuses' | 'notifications') {
+    if (!activeAccount) return;
+    setBusy(true);
+    setActivityStatus('جارٍ تحميل البيانات...');
+    const { data, error } = await supabase.functions.invoke('mastodon-oauth', {
+      body: { action: kind, account_id: activeAccount.id },
+    });
+    setBusy(false);
+    if (error || data?.error) {
+      setActivityStatus('تعذر تحميل البيانات. تحقق من الاتصال ثم أعد المحاولة.');
+      return;
+    }
+    if (kind === 'statuses') setPosts(Array.isArray(data?.statuses) ? data.statuses : []);
+    else setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
+    setActivityStatus(kind === 'statuses' ? 'تم تحديث المنشورات.' : 'تم تحديث الإشعارات.');
+  }
+
+  function saveDraft() {
+    try {
+      localStorage.setItem('nasser-mastodon-draft', draft);
+      setActivityStatus('تم حفظ المسودة على هذا الجهاز.');
+    } catch {
+      setActivityStatus('تعذر حفظ المسودة على هذا الجهاز.');
+    }
+  }
+
+  async function publishDraft() {
+    if (!activeAccount || !draft.trim()) return;
+    if (!window.confirm('هل تؤكد نشر هذا النص علنًا على Mastodon؟ لن يتم النشر إلا بعد تأكيدك.')) return;
+    setBusy(true);
+    setActivityStatus('جارٍ إرسال المنشور...');
+    const { data, error } = await supabase.functions.invoke('mastodon-oauth', {
+      body: { action: 'publish', account_id: activeAccount.id, status: draft.trim() },
+    });
+    setBusy(false);
+    if (error || !data?.success) {
+      setActivityStatus('لم يتم النشر. راجع النص أو أعد المحاولة لاحقًا.');
+      return;
+    }
+    setDraft('');
+    try { localStorage.removeItem('nasser-mastodon-draft'); } catch { /* ignore */ }
+    setActivityStatus('تم النشر بنجاح.');
+    await loadActivity('statuses');
+  }
 
   async function connect() {
     if (!user) {
@@ -121,5 +174,40 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       </div>
       <button className="outline danger" disabled={busy} onClick={() => void disconnect(account.id)}>فصل الحساب</button>
     </div>)}
+    {activeAccount && <div style={{ marginTop: 22, display: 'grid', gap: 14 }}>
+      <h4>إدارة Mastodon</h4>
+      <div className="settings-actions">
+        <button className="outline" disabled={busy} onClick={() => void loadActivity('statuses')}>آخر المنشورات</button>
+        <button className="outline" disabled={busy} onClick={() => void loadActivity('notifications')}>الإشعارات</button>
+      </div>
+      <p className="status" aria-live="polite">{activityStatus}</p>
+      {posts.length > 0 && <div>
+        <h4>المنشورات الأخيرة</h4>
+        {posts.map(post => <article className="post-row" key={post.id} style={{ display:'block', marginBottom:8 }}>
+          <p>{post.content || 'منشور بدون نص'}</p>
+          <small>{post.created_at ? new Date(post.created_at).toLocaleString() : ''} · ردود {post.replies_count} · إعجابات {post.favourites_count} · إعادة نشر {post.reblogs_count}</small>
+          {post.url && <p><a href={post.url} target="_blank" rel="noreferrer">فتح المنشور</a></p>}
+        </article>)}
+      </div>}
+      {notifications.length > 0 && <div>
+        <h4>الإشعارات الأخيرة</h4>
+        {notifications.map(note => <article className="post-row" key={note.id} style={{ display:'block', marginBottom:8 }}>
+          <b>{note.account.display_name || note.account.acct}</b>
+          <p>{note.type === 'follow' ? 'بدأ بمتابعتك' : note.type === 'favourite' ? 'أعجب بمنشورك' : note.type === 'reblog' ? 'أعاد نشر منشورك' : note.type === 'mention' ? 'أشار إليك' : note.type}</p>
+          {note.status?.content && <p>{note.status.content}</p>}
+          <small>{note.created_at ? new Date(note.created_at).toLocaleString() : ''}</small>
+          {note.status?.url && <p><a href={note.status.url} target="_blank" rel="noreferrer">فتح المنشور</a></p>}
+        </article>)}
+      </div>}
+      <div>
+        <h4>مسودة منشور</h4>
+        <textarea value={draft} onChange={e => setDraft(e.target.value)} maxLength={5000} rows={4} placeholder="اكتب منشورك هنا... لن يُنشر تلقائيًا." style={{ width:'100%', boxSizing:'border-box' }} />
+        <small>{draft.length}/5000 حرف</small>
+        <div className="settings-actions">
+          <button className="outline" disabled={busy || !draft.trim()} onClick={saveDraft}>حفظ المسودة</button>
+          <button className="primary" disabled={busy || !draft.trim()} onClick={() => void publishDraft()}>مراجعة ونشر بموافقتي</button>
+        </div>
+      </div>
+    </div>}
   </section>;
 }
