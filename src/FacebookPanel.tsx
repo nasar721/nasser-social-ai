@@ -55,12 +55,13 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       return;
     }
     setBusy(true);
-    setStatus('جارٍ تحويلك إلى Facebook للموافقة على الصلاحيات المطلوبة...');
-    const { error } = await supabase.auth.linkIdentity({
+    setStatus('جارٍ تحويلك إلى Facebook لتجديد الموافقة على صلاحيات الصفحات...');
+    const { error } = await supabase.auth.signInWithOAuth({
       provider: 'facebook',
       options: {
         scopes: META_SCOPES,
         redirectTo: `${window.location.origin}/`,
+        queryParams: { auth_type: 'rerequest' },
       },
     });
     setBusy(false);
@@ -131,8 +132,8 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       </div>
     </div>
     <div className="settings-actions" style={{ marginTop: 14 }}>
-      <button className="primary" disabled={busy || !user || linked} onClick={() => void connect()}>
-        {busy ? 'جارٍ التنفيذ...' : linked ? 'هوية Facebook مرتبطة' : 'ربط Facebook'}
+      <button className="primary" disabled={busy || !user} onClick={() => void connect()}>
+        {busy ? 'جارٍ التنفيذ...' : linked ? 'تجديد صلاحيات Facebook' : 'ربط Facebook'}
       </button>
       <button className="outline" disabled={busy || !user || !linked} onClick={() => void listPages()}>
         <RefreshCw size={15} /> عرض صفحاتي
