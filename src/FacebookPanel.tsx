@@ -49,7 +49,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       provider: 'facebook',
       options: {
         scopes: META_SCOPES,
-        redirectTo: 'https://nasser-social-ai.vercel.app',
+        redirectTo: `${window.location.origin}/`,
       },
     });
     setBusy(false);
