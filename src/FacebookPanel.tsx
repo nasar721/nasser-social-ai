@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { CheckCircle2, Facebook, RefreshCw, ShieldCheck, Link2 } from 'lucide-react';
+import { CheckCircle2, Facebook, RefreshCw, ShieldCheck, Link2, Send, Eye } from 'lucide-react';
 import { supabase } from './supabase';
 
 const META_SCOPES = [
@@ -10,6 +10,9 @@ const META_SCOPES = [
   'pages_read_engagement',
   'pages_manage_posts',
 ].join(',');
+
+type ConnectedTarget = { id: string; display_name: string; external_account_id: string };
+type AdkarPreview = { preview_id: string; expires_at: string; content: string; category: string; targets: { id: string; name: string }[] };
 
 type FacebookPage = {
   id: string;
@@ -25,11 +28,31 @@ export default function FacebookPanel({ user }: { user: User | null }) {
   const [pages, setPages] = useState<FacebookPage[]>([]);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [status, setStatus] = useState('لم يتم ربط هوية Facebook بعد.');
+  const [targets, setTargets] = useState<ConnectedTarget[]>([]);
+  const [targetIds, setTargetIds] = useState<string[]>([]);
+  const [adkarPreview, setAdkarPreview] = useState<AdkarPreview | null>(null);
+  const [adkarBusy, setAdkarBusy] = useState(false);
+  const [adkarStatus, setAdkarStatus] = useState('');
+
+  const loadTargets = useCallback(async () => {
+    if (!user) { setTargets([]); setTargetIds([]); return; }
+    const { data, error } = await supabase.from('social_accounts')
+      .select('id,display_name,external_account_id')
+      .eq('provider', 'meta').eq('account_kind', 'page').eq('connection_status', 'connected');
+    if (error || !data) return;
+    const connected = data.filter((item): item is ConnectedTarget =>
+      typeof item.id === 'string' && typeof item.display_name === 'string' && typeof item.external_account_id === 'string'
+    );
+    setTargets(connected);
+    setTargetIds(current => current.length ? current.filter(id => connected.some(item => item.id === id)) : connected.map(item => item.id));
+  }, [user?.id]);
 
   const refresh = useCallback(async () => {
     if (!user) {
       setLinked(false);
       setPages([]);
+      setTargets([]);
+      setTargetIds([]);
       setStatus('سجّل الدخول إلى NASSER SOCIAL AI أولًا.');
       return;
     }
@@ -45,7 +68,8 @@ export default function FacebookPanel({ user }: { user: User | null }) {
     setStatus(facebookIdentity
       ? 'تم ربط هوية Facebook. اعرض الصفحات لإكمال الربط.'
       : 'هوية Facebook غير مرتبطة حتى الآن.');
-  }, [user?.id]);
+    if (facebookIdentity) await loadTargets();
+  }, [user?.id, loadTargets]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -120,7 +144,31 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       return;
     }
     setSelectedPageId(page.id);
-    setStatus(`تم ربط صفحة «${page.name}» وحفظ بياناتها على الخادم. النشر ما زال غير مفعّل.`);
+    await loadTargets();
+    setStatus(`تم ربط صفحة «${page.name}» وحفظ بياناتها على الخادم. النشر يتطلب معاينة وموافقة منفصلة.`);
+  }
+
+  async function makeAdkarPreview() {
+    if (!targetIds.length) { setAdkarStatus('اربط صفحة واحدة على الأقل وحددها أولًا.'); return; }
+    setAdkarBusy(true); setAdkarStatus('جارٍ تجهيز معاينة من مستودع الأذكار...'); setAdkarPreview(null);
+    const { data, error } = await supabase.functions.invoke('facebook-adkar', { body: { action: 'preview', page_ids: targetIds } });
+    setAdkarBusy(false);
+    if (error || data?.error) { setAdkarStatus(data?.error || 'تعذر تجهيز المعاينة.'); return; }
+    setAdkarPreview(data as AdkarPreview);
+    setAdkarStatus('هذه معاينة فقط؛ لم يُنشر أي شيء.');
+  }
+
+  async function publishAdkarPreview() {
+    if (!adkarPreview) return;
+    const names = adkarPreview.targets.map(target => target.name).join('، ');
+    if (!window.confirm(`سيتم نشر هذا الذكر على: ${names}. هل توافق على النشر الآن؟`)) return;
+    setAdkarBusy(true); setAdkarStatus('جارٍ إرسال المنشور إلى الصفحات المحددة...');
+    const { data, error } = await supabase.functions.invoke('facebook-adkar', { body: { action: 'publish', preview_id: adkarPreview.preview_id } });
+    setAdkarBusy(false);
+    if (error || data?.error) { setAdkarStatus(data?.error || 'تعذر إكمال النشر.'); return; }
+    const done = Array.isArray(data?.results) ? data.results.filter((item: { status: string }) => item.status === 'published').length : 0;
+    setAdkarStatus(`اكتملت المحاولة: تم النشر بنجاح على ${done} من ${adkarPreview.targets.length} صفحة. راجع حالة كل صفحة أدناه.`);
+    setAdkarPreview(null);
   }
 
   return <section className="panel settings-panel" style={{ marginBottom: 18 }}>
@@ -159,6 +207,29 @@ export default function FacebookPanel({ user }: { user: User | null }) {
           </button>
         </div>)}
       </div>
+    </div>}
+    {targets.length > 0 && <div style={{ marginTop: 18, borderTop: '1px solid var(--border, #ddd)', paddingTop: 14 }}>
+      <h4 style={{ margin: '0 0 8px' }}>وجهات نشر الأذكار</h4>
+      <p className="muted">حدد الصفحات التي تريد أن تظهر في المعاينة. لن يبدأ النشر إلا بعد موافقتك الصريحة.</p>
+      <div style={{ display: 'grid', gap: 8 }}>
+        {targets.map(target => <label key={target.id} style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
+          <input type="checkbox" checked={targetIds.includes(target.id)} onChange={event => setTargetIds(current => event.target.checked ? [...current, target.id] : current.filter(id => id !== target.id))} />
+          <span>{target.display_name}</span>
+        </label>)}
+      </div>
+      <button className="outline" style={{ marginTop: 12 }} disabled={adkarBusy || targetIds.length === 0} onClick={() => void makeAdkarPreview()}>
+        <Eye size={15} /> {adkarBusy ? 'جارٍ التجهيز...' : 'معاينة ذكر من المستودع'}
+      </button>
+      {adkarStatus && <div className="notice" style={{ marginTop: 10 }}><ShieldCheck size={17}/><div><span>{adkarStatus}</span></div></div>}
+      {adkarPreview && <div className="notice" style={{ marginTop: 10, display: 'block' }}>
+        <b>الفئة: {adkarPreview.category}</b>
+        <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.9 }}>{adkarPreview.content}</p>
+        <small>سينشر على: {adkarPreview.targets.map(target => target.name).join('، ')}</small>
+        <div style={{ marginTop: 10 }}>
+          <button className="primary" disabled={adkarBusy} onClick={() => void publishAdkarPreview()}><Send size={15}/> موافقة ونشر الآن</button>
+          <button className="outline" disabled={adkarBusy} onClick={() => { setAdkarPreview(null); setAdkarStatus('تم إلغاء المعاينة دون نشر.'); }}>إلغاء</button>
+        </div>
+      </div>}
     </div>}
     <p className="muted" style={{ marginTop: 10 }}>
       رمز الصفحة لا يُرسل إلى المتصفح؛ يعيد الخادم التحقق من الصفحة ويحفظ الرمز في جدول محمي لا تملك واجهة المستخدم صلاحية قراءته. لن يتم نشر أي محتوى تلقائيًا.
