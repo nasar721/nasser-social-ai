@@ -8,6 +8,9 @@ type Account = {
   external_account_id: string;
   connection_status: string;
   connected_at: string | null;
+  acct?: string;
+  avatar?: string | null;
+  url?: string | null;
 };
 
 export default function MastodonPanel({ user }: { user: User | null }) {
@@ -32,7 +35,20 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       return;
     }
     const list = Array.isArray(data?.accounts) ? data.accounts as Account[] : [];
-    setAccounts(list);
+    const enriched = await Promise.all(list.map(async account => {
+      const { data: profileData } = await supabase.functions.invoke('mastodon-oauth', {
+        body: { action: 'profile', account_id: account.id },
+      });
+      const profile = profileData?.profile;
+      return profile ? {
+        ...account,
+        display_name: profile.display_name || account.display_name,
+        acct: profile.acct || profile.username || '',
+        avatar: profile.avatar || profile.avatar_static || null,
+        url: profile.url || null,
+      } : account;
+    }));
+    setAccounts(enriched);
     setStatus(list.length ? 'تم العثور على حسابات مرتبطة.' : 'لا يوجد حساب Mastodon مرتبط حتى الآن.');
   }, [user?.id]);
 
@@ -94,7 +110,15 @@ export default function MastodonPanel({ user }: { user: User | null }) {
     </div>
     <span className="status">{status}</span>
     {accounts.map(account => <div className="post-row" key={account.id}>
-      <div><b>{account.display_name}</b><p>معرّف الحساب: {account.external_account_id} · {account.connection_status === 'connected' ? 'متصل' : 'غير متصل'}</p></div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        {account.avatar && <img src={account.avatar} alt="صورة حساب Mastodon" referrerPolicy="no-referrer" style={{ width: 48, height: 48, borderRadius: '50%', objectFit: 'cover' }} />}
+        <div>
+          <b>{account.display_name}</b>
+          {account.acct && <p dir="ltr">@{account.acct}</p>}
+          <p>{account.connection_status === 'connected' ? 'متصل' : 'غير متصل'}</p>
+          {account.url && <a href={account.url} target="_blank" rel="noreferrer">عرض الملف الشخصي</a>}
+        </div>
+      </div>
       <button className="outline danger" disabled={busy} onClick={() => void disconnect(account.id)}>فصل الحساب</button>
     </div>)}
   </section>;
