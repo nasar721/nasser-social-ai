@@ -14,12 +14,45 @@ const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 function readStored<T>(key:string, fallback:T):T { try { const raw=localStorage.getItem(key); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } }
 const readFile = (file: File) => new Promise<string>((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result ?? '')); r.onerror = reject; r.readAsText(file); });
 function parseCSV(text: string): Post[] {
-  const rows = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+  const source = text.replace(/^\\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (quoted) {
+      if (char === '"' && source[i + 1] === '"') { cell += '"'; i++; }
+      else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"' && cell.length === 0) quoted = true;
+    else if (char === ',') { row.push(cell); cell = ''; }
+    else if (char === '\\n' || char === '\\r') {
+      if (char === '\\r' && source[i + 1] === '\\n') i++;
+      row.push(cell); cell = '';
+      if (row.some(value => value.trim())) rows.push(row);
+      row = [];
+    } else cell += char;
+  }
+  row.push(cell);
+  if (row.some(value => value.trim())) rows.push(row);
+  if (quoted) throw new Error('ملف CSV يحتوي على اقتباس غير مكتمل.');
   if (rows.length < 2) return [];
-  const split = (line: string) => { const out: string[]=[]; let cur=''; let quoted=false; for(let i=0;i<line.length;i++){const c=line[i]; if(c==='"' && line[i+1]==='"' && quoted){cur+='"';i++;} else if(c==='"') quoted=!quoted; else if(c===',' && !quoted){out.push(cur.trim());cur='';} else cur+=c;} out.push(cur.trim()); return out; };
-  const headers=split(rows[0]).map(x=>x.toLowerCase());
-  const pick=(obj:string[], names:string[])=>{const i=headers.findIndex(h=>names.some(n=>h.includes(n)));return i>=0?obj[i]??'':'';};
-  return rows.slice(1).map((line,i)=>{const c=split(line); const body=pick(c,['message','text','content','body','المنشور','النص']); const date=pick(c,['created_time','date','published','التاريخ']); const link=pick(c,['permalink','url','الرابط']); const likes=Number(pick(c,['like','reaction','الإعجاب']))||0; const comments=Number(pick(c,['comment','تعليق']))||0; const shares=Number(pick(c,['share','مشاركة']))||0; return {id:`csv-${Date.now()}-${i}`,body,published_at:date,permalink:link,metrics:{likes,comments,shares},source:'manual_import'};}).filter(p=>p.body);
+  const headers = rows[0].map(value => value.trim().toLowerCase());
+  const pick = (values: string[], names: string[]) => {
+    const index = headers.findIndex(header => names.some(name => header.includes(name)));
+    return index >= 0 ? values[index] ?? '' : '';
+  };
+  return rows.slice(1).map((values, index) => {
+    const body = pick(values, ['message', 'text', 'content', 'body', 'المنشور', 'النص']);
+    const date = pick(values, ['created_time', 'date', 'published', 'التاريخ']);
+    const link = pick(values, ['permalink', 'url', 'الرابط']);
+    const metric = (names: string[]) => {
+      const value = Number(pick(values, names));
+      return Number.isFinite(value) && value > 0 ? value : 0;
+    };
+    return { id: `csv-${Date.now()}-${index}`, body, published_at: date || undefined, permalink: link || undefined,
+      metrics: { likes: metric(['like', 'reaction', 'الإعجاب']), comments: metric(['comment', 'تعليق']), shares: metric(['share', 'مشاركة']) },
+      source: 'manual_import' };
+  }).filter(post => post.body.trim());
 }
 
 function assessDraft(text:string){
@@ -99,8 +132,8 @@ export default function App(){
  async function scheduleDraft(id:string,value:string){const plannedFor=value?new Date(value).toISOString():null;const draft=drafts.find(item=>item.id===id);if(!draft)return;setDrafts(prev=>prev.map(item=>item.id===id?{...item,plannedFor}:item));if(user){const {error}=await supabase.from('content_drafts').upsert({id,user_id:user.id,title:draft.title,body:draft.body,status:draft.status,planned_for:plannedFor,updated_at:new Date().toISOString()},{onConflict:'id'});if(error){setMessage('حُفظ الموعد محليًا لكن تعذرت مزامنته: '+error.message);return;}}setMessage(plannedFor?'تم حفظ موعد الخطة التحريرية.':'تم إلغاء موعد الخطة التحريرية.');}
  async function deleteDraft(id:string){const isRemoteId=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id);if(user&&isRemoteId){const {error}=await supabase.from('content_drafts').delete().eq('id',id);if(error){setMessage('تعذر حذف المسودة من السحابة: '+error.message);return;}}setDrafts(prev=>prev.filter(x=>x.id!==id));setMessage(user&&isRemoteId?'تم حذف المسودة من الجهاز والسحابة.':'تم حذف المسودة من هذا الجهاز.');}
  function downloadReport(){const data={schema:'nasser-social-ai-backup',version:1,generated_at:new Date().toISOString(),posts,drafts,summary:{posts_count:posts.length,engagement:totals}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- function exportPostsCSV(){const q=(v:unknown)=>`"${String(v??'').replace(/"/g,'""')}"`;const lines=[['message','published_at','permalink','likes','comments','shares'].join(','),...posts.map(p=>[p.body,p.published_at,p.permalink,p.metrics?.likes||0,p.metrics?.comments||0,p.metrics?.shares||0].map(q).join(','))];const blob=new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-posts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- async function restoreBackup(file?:File){if(!file)return;try{const data=JSON.parse(await readFile(file));if(data.schema!=='nasser-social-ai-backup'||data.version!==1||!Array.isArray(data.posts)||!Array.isArray(data.drafts))throw new Error('ملف النسخة الاحتياطية غير صالح أو غير مدعوم.');if(!confirm(`سيتم استبدال البيانات الحالية بـ ${data.posts.length} منشور و${data.drafts.length} مسودة. هل تتابع؟`))return;setPosts(data.posts);setDrafts(data.drafts);setMessage('تمت استعادة النسخة الاحتياطية.');}catch(e){setMessage(e instanceof Error?e.message:'تعذرت استعادة الملف.');}}
+ function exportPostsCSV(){const q=(v:unknown)=>{let value=String(v??'');if(/^[\\s]*[=+@]/.test(value)||/^[\\s]*-[0-9]/.test(value))value="'"+value;return `"${value.replace(/"/g,'""')}"`;};const lines=[['message','published_at','permalink','likes','comments','shares'].join(','),...posts.map(p=>[p.body,p.published_at,p.permalink,p.metrics?.likes||0,p.metrics?.comments||0,p.metrics?.shares||0].map(q).join(','))];const blob=new Blob(['\\uFEFF'+lines.join('\\r\\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-posts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ async function restoreBackup(file?:File){if(!file)return;if(file.size>MAX_IMPORT_BYTES){setMessage('حجم النسخة الاحتياطية يتجاوز 10 ميغابايت.');return;}try{const data=JSON.parse(await readFile(file));if(data.schema!=='nasser-social-ai-backup'||data.version!==1||!Array.isArray(data.posts)||!Array.isArray(data.drafts))throw new Error('ملف النسخة الاحتياطية غير صالح أو غير مدعوم.');if(data.posts.length>10000||data.drafts.length>5000)throw new Error('تحتوي النسخة على عدد سجلات يتجاوز الحد الآمن.');const validPosts=data.posts.every((p:any)=>p&&typeof p.id==='string'&&typeof p.body==='string'&&(!p.metrics||typeof p.metrics==='object'));const validDrafts=data.drafts.every((d:any)=>d&&typeof d.id==='string'&&typeof d.title==='string'&&typeof d.body==='string'&&(d.status==='draft'||d.status==='ready')&&typeof d.updatedAt==='string');if(!validPosts||!validDrafts)throw new Error('تحتوي النسخة على سجلات غير مكتملة أو بصيغة غير صحيحة.');if(!confirm(`سيتم استبدال البيانات المحلية الحالية بـ ${data.posts.length} منشور و${data.drafts.length} مسودة. لن تُرفع المسودات إلى السحابة تلقائيًا. هل تتابع؟`))return;setPosts(data.posts);setDrafts(data.drafts);setMessage('تمت استعادة النسخة الاحتياطية محليًا بنجاح.');}catch(e){setMessage(e instanceof Error?e.message:'تعذرت استعادة الملف.');}}
  const go=(s:string)=>{setActive(s);setMessage('');};
  return <div className="shell"><aside className="sidebar"><div className="brand"><div className="brand-mark">N</div><div><b>NASSER <span>SOCIAL AI</span></b><small>منصة إدارة المحتوى الذكية</small></div></div><div className="workspace"><span className="avatar">N</span><div><b>مساحة ناصر</b><small>مساحة العمل الشخصية</small></div><ChevronLeft size={16}/></div><div className="nav-label">القائمة الرئيسية</div><nav>{nav.map(([label,Icon])=><button key={label} className={active===label?'selected':''} onClick={()=>go(label)}><Icon size={18}/>{label}{label==='التكاملات'&&<i>1</i>}</button>)}</nav><div className="sidebar-bottom"><div className="secure"><ShieldCheck size={18}/><div><b>حسابك محمي</b><small>لا تحفظ كلمة مرور فيسبوك</small></div></div><small className="version">الإصدار · 0.5.0</small></div></aside>
  <main className="main"><header><div className="crumb">مساحة العمل <span>/</span> {active}</div><div className="header-actions"><span className="tag">{cloudState}</span>{user?<button className="outline" onClick={()=>void logout()}>تسجيل الخروج</button>:<button className="primary" onClick={()=>go('الإعدادات')}>تسجيل الدخول</button>}<button className="icon-btn" title="مساعدة"><CircleHelp size={18}/></button><button className="profile"><span className="avatar">N</span><span>مساحة ناصر</span></button></div></header>
