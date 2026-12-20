@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
-import { Activity, RefreshCw, TrendingUp, TrendingDown, Users } from "lucide-react";
+import { Activity, RefreshCw, TrendingUp, TrendingDown, Users, Download } from "lucide-react";
 import { supabase } from "./supabase";
 
 type Metric = { total: number; values: { value: number; end_time: string }[] };
@@ -119,6 +119,37 @@ export default function InsightsPanel({ user }: { user: User | null }) {
   }, [refresh]);
 
   const number = (value: number) => new Intl.NumberFormat("ar").format(Number.isFinite(value) ? value : 0);
+  const exportCsv = () => {
+    if (!result) return;
+    const rows: string[][] = [["record_type", "page_name", "page_id", "metric", "date", "value", "total", "status"]];
+    for (const page of result.pages) {
+      if (page.status !== "ok") {
+        rows.push(["page_status", page.name || "Facebook Page", page.id, "", "", "", "", page.status]);
+        continue;
+      }
+      for (const key of ["page_post_engagements", "page_daily_follows", "page_daily_unfollows_unique"]) {
+        const metric = page.metrics?.[key];
+        if (!metric) continue;
+        rows.push(["metric_total", page.name || "Facebook Page", page.id, key, "", "", String(metric.total), page.status]);
+        for (const point of metric.values ?? []) {
+          rows.push(["daily_metric", page.name || "Facebook Page", page.id, key, point.end_time, String(point.value), "", page.status]);
+        }
+      }
+    }
+    const quote = (value: string) => {
+      let safe = String(value ?? "");
+      if (/^[\\s]*[=+@]/.test(safe) || /^[\\s]*-[0-9]/.test(safe)) safe = "'" + safe;
+      return '"' + safe.replace(/"/g, '""') + '"';
+    };
+    const csv = "\\uFEFF" + rows.map(row => row.map(quote).join(",")).join("\\r\\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `facebook-insights-${result.days}-days.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const successful = result?.pages.filter(page => page.status === "ok") ?? [];
   const summary = result?.summary ?? { post_engagements: 0, new_follows: 0, unfollows: 0 };
   const dailySeries = (key: string): TrendPoint[] => {
@@ -140,6 +171,7 @@ export default function InsightsPanel({ user }: { user: User | null }) {
         <select value={days} onChange={event => setDays(Number(event.target.value))} aria-label="الفترة الزمنية">
           <option value={7}>آخر 7 أيام</option><option value={28}>آخر 28 يومًا</option><option value={90}>آخر 90 يومًا</option>
         </select>
+        <button className="outline" disabled={!result || busy} onClick={exportCsv}><Download size={15}/>تصدير CSV</button>
         <button className="outline" disabled={busy || !user} onClick={() => void refresh()}><RefreshCw size={15}/>{busy ? "جارٍ التحديث..." : "تحديث"}</button>
       </div>
     </div>
