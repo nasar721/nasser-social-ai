@@ -1,2 +1,5 @@
 [functions.content-assistant]
 verify_jwt = true
+
+[functions.facebook-adkar]
+verify_jwt = true
