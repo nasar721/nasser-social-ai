@@ -216,7 +216,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
           <small>{post.created_at ? new Date(post.created_at).toLocaleString() : ''} · ردود {post.replies_count} · إعجابات {post.favourites_count} · إعادة نشر {post.reblogs_count}</small>
           {post.url && <p><a href={post.url} target="_blank" rel="noreferrer">فتح المنشور</a></p>}
         </article>)}
-      </div>}
+      </div>
       <div>
         <h4>الإشعارات الأخيرة</h4>
         {notifications.length === 0 && <p className="muted">لا توجد إشعارات لعرضها حاليًا، أو لم يتم تحميلها بعد.</p>}
@@ -227,7 +227,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
           <small>{note.created_at ? new Date(note.created_at).toLocaleString() : ''}</small>
           {note.status?.url && <p><a href={note.status.url} target="_blank" rel="noreferrer">فتح المنشور</a></p>}
         </article>)}
-      </div>}
+      </div>
       <div>
         <h4>مسودة منشور</h4>
         <textarea value={draft} onChange={e => setDraft(e.target.value)} maxLength={5000} rows={4} placeholder="اكتب منشورك هنا... لن يُنشر تلقائيًا." style={{ width:'100%', boxSizing:'border-box' }} />
