@@ -45,7 +45,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       typeof item.id === 'string' && typeof item.display_name === 'string' && typeof item.external_account_id === 'string'
     );
     setTargets(connected);
-    setTargetIds(current => current.length ? current.filter(id => connected.some(item => item.id === id)) : connected.map(item => item.id));
+    setTargetIds(current => current.length ? current.filter(id => connected.some(item => item.id === id)).slice(0, 2) : connected.filter(item => ['واحة العشاق', 'شباب مـخـــــلاف رازح'].includes(item.display_name)).map(item => item.id).slice(0, 2));
   }, [user?.id]);
 
   const refresh = useCallback(async () => {
@@ -107,7 +107,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       setStatus('لم نعثر على رمز Facebook في الجلسة الحالية. أعد ربط Facebook ووافق على صلاحيات الصفحات.');
       return;
     }
-    const { data, error } = await supabase.functions.invoke('hyper-function', {
+    const { data, error } = await supabase.functions.invoke('meta-pages', {
       body: { action: 'list_pages', user_access_token: providerToken },
     });
     setBusy(false);
@@ -136,7 +136,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       setStatus('انتهت صلاحية جلسة Facebook. أعد ربط الهوية ثم حاول مجددًا.');
       return;
     }
-    const { data, error } = await supabase.functions.invoke('hyper-function', {
+    const { data, error } = await supabase.functions.invoke('meta-pages', {
       body: { action: 'select_page', user_access_token: providerToken, page_id: page.id },
     });
     setBusy(false);
@@ -214,7 +214,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       <p className="muted">حدد الصفحات التي تريد أن تظهر في المعاينة. لن يبدأ النشر إلا بعد موافقتك الصريحة.</p>
       <div style={{ display: 'grid', gap: 8 }}>
         {targets.map(target => <label key={target.id} style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
-          <input type="checkbox" checked={targetIds.includes(target.id)} onChange={event => setTargetIds(current => event.target.checked ? [...current, target.id] : current.filter(id => id !== target.id))} />
+          <input type="checkbox" checked={targetIds.includes(target.id)} onChange={event => { if (event.target.checked && targetIds.length >= 2) { setAdkarStatus('يمكن تحديد صفحتين فقط للمعاينة الواحدة. ألغِ تحديد إحدى الصفحتين أولًا.'); return; } setTargetIds(current => event.target.checked ? [...current, target.id] : current.filter(id => id !== target.id)); setAdkarStatus(''); }} />
           <span>{target.display_name}</span>
         </label>)}
       </div>
