@@ -37,7 +37,7 @@ function assessDraft(text:string){
  ];
  return {checks,score:Math.round(checks.filter(item=>item.ok).length/checks.length*100),hashtags:hashtags.length,links:(value.match(/https?:\/\///gi)||[]).length};
 }
-\nexport default function App(){
+export default function App(){
  const [active,setActive]=useState<string>('نظرة عامة');
  const [user,setUser]=useState<User|null>(null); const [authEmail,setAuthEmail]=useState(''); const [authBusy,setAuthBusy]=useState(false); const [cloudState,setCloudState]=useState('جارٍ التحقق من الاتصال السحابي...'); const [aiBusy,setAiBusy]=useState(false);
  const [posts,setPosts]=useState<Post[]>(()=>readStored<Post[]>('nsa_posts',[]));
