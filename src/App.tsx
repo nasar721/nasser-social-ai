@@ -40,8 +40,45 @@ export default function App(){
  async function sendGoogleLogin(){setAuthBusy(true);const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:'https://nasser-social-ai.vercel.app'}});setAuthBusy(false);if(error)setMessage('تعذر بدء تسجيل الدخول عبر Google: '+error.message);}
  async function sendMagicLink(){if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail)){setMessage('أدخل بريدًا إلكترونيًا صحيحًا.');return;}setAuthBusy(true);const {error}=await supabase.auth.signInWithOtp({email:authEmail,options:{emailRedirectTo:'https://nasser-social-ai.vercel.app'}});setAuthBusy(false);setMessage(error?'تعذر إرسال رابط الدخول: '+error.message:'أرسلنا رابط دخول إلى بريدك. افتحه على هذا الجهاز لإكمال تسجيل الدخول.');}
  async function logout(){await supabase.auth.signOut();setMessage('تم تسجيل الخروج.');}
- async function runAI(task:'improve'|'ideas'|'shorten'|'hooks'|'proofread'){if(!user){setMessage('سجّل الدخول أولًا لاستخدام مساعد الذكاء الاصطناعي.');return;}if(!body.trim()){setMessage('اكتب نصًا أولًا ليعمل عليه المساعد.');return;}setAiBusy(true);const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task,content:body,audience:'الجمهور العام',tone:'واضح وجذاب'}});setAiBusy(false);if(error){let code=data?.error||'';try{if(error.context&&typeof error.context.json==='function'){const detail=await error.context.json();code=detail?.error||code;}}catch{}const messages:Record<string,string>={openai_key_missing:'مفتاح OpenAI غير مضبوط في أسرار Supabase.',openai_key_invalid:'مفتاح OpenAI غير صالح؛ راجع المفتاح في إعدادات Supabase.',openai_rate_limited:'تم بلوغ حد الطلبات لدى مزود الذكاء الاصطناعي؛ حاول لاحقًا.',authentication_required:'انتهت الجلسة؛ سجّل الدخول من جديد.',invalid_session:'جلسة الدخول غير صالحة؛ سجّل الدخول من جديد.',origin_not_allowed:'عنوان التطبيق غير مسموح به في إعدادات الاتصال.',server_not_configured:'إعدادات خدمة المساعد غير مكتملة.',ai_provider_error:'رفض مزود الذكاء الاصطناعي الطلب؛ راجع إعدادات الخدمة.'};setMessage(messages[code]||('تعذر تشغيل المساعد: '+(error.message||'خطأ غير معروف')));return;}if(data?.result)setBody(data.result);else setMessage(data?.error||'لم يصل ناتج من المساعد.');}
- async function checkAI(){if(!user){setMessage('سجّل الدخول أولًا لفحص المساعد.');return;}setAiBusy(true);const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task:'health'}});setAiBusy(false);if(error){setMessage('تعذر فحص خدمة المساعد: '+(error.message||'خطأ اتصال'));return;}if(data?.configured?.openai)setMessage('المساعد جاهز. النموذج: '+data.configured.model);else setMessage('خدمة المساعد متصلة، لكن مفتاح OpenAI غير مضبوط في أسرار Supabase.');}
+ async function runAI(task:'improve'|'ideas'|'shorten'|'hooks'|'proofread'){
+  if(!user){setMessage('سجّل الدخول أولًا لاستخدام مساعد الذكاء الاصطناعي.');return;}
+  if(!body.trim()){setMessage('اكتب نصًا أولًا ليعمل عليه المساعد.');return;}
+  setAiBusy(true);
+  try{
+   const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task,content:body,audience:'الجمهور العام',tone:'واضح وجذاب'}});
+   let code=typeof data?.error==='string'?data.error:'';
+   if(error){
+    try{if(error.context&&typeof error.context.json==='function'){const detail=await error.context.json();code=detail?.error||code;}}catch{}
+    const messages:Record<string,string>={openai_key_missing:'مفتاح OpenAI غير مضبوط في أسرار Supabase.',openai_key_invalid:'مفتاح OpenAI غير صالح؛ راجع إعدادات أسرار Supabase.',openai_rate_limited:'تم بلوغ حد الطلبات لدى مزود الذكاء الاصطناعي؛ حاول لاحقًا.',authentication_required:'انتهت الجلسة؛ سجّل الدخول من جديد.',invalid_session:'جلسة الدخول غير صالحة؛ سجّل الدخول من جديد.',origin_not_allowed:'عنوان التطبيق غير مسموح به في إعدادات الاتصال.',server_not_configured:'إعدادات خدمة المساعد غير مكتملة.',ai_provider_error:'تعذر على مزود الذكاء الاصطناعي إكمال الطلب.',content_required_or_too_long:'النص فارغ أو أطول من الحد المسموح؛ اختصره ثم أعد المحاولة.',unsupported_task:'نوع المهمة غير مدعوم؛ حدّث الصفحة وأعد المحاولة.',empty_ai_response:'لم يُرجع المساعد نصًا؛ أعد المحاولة.',internal_error:'حدث خطأ داخلي في خدمة المساعد.'};
+    setMessage(messages[code]||('تعذر تشغيل المساعد: '+(error.message||'تحقق من الاتصال ثم أعد المحاولة.')));
+    return;
+   }
+   if(code){setMessage(code==='openai_key_missing'?'مفتاح OpenAI غير مضبوط في أسرار Supabase.':'تعذر تشغيل المساعد: '+code);return;}
+   if(typeof data?.result==='string'&&data.result.trim())setBody(data.result);
+   else setMessage('لم يصل ناتج صالح من المساعد. أعد المحاولة.');
+  }catch{
+   setMessage('تعذر الوصول إلى خدمة المساعد. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
+  }finally{setAiBusy(false);}
+ }
+ async function checkAI(){
+  if(!user){setMessage('سجّل الدخول أولًا لفحص المساعد.');return;}
+  setAiBusy(true);
+  try{
+   const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task:'health'}});
+   if(error){
+    let code=typeof data?.error==='string'?data.error:'';
+    try{if(error.context&&typeof error.context.json==='function'){const detail=await error.context.json();code=detail?.error||code;}}catch{}
+    const messages:Record<string,string>={authentication_required:'انتهت الجلسة؛ سجّل الدخول من جديد.',invalid_session:'جلسة الدخول غير صالحة؛ سجّل الدخول من جديد.',origin_not_allowed:'عنوان التطبيق غير مسموح به في إعدادات الاتصال.',server_not_configured:'إعدادات خدمة المساعد غير مكتملة.'};
+    setMessage(messages[code]||('تعذر فحص خدمة المساعد: '+(error.message||'خطأ اتصال')));
+    return;
+   }
+   if(data?.error){setMessage('تعذر فحص خدمة المساعد: '+data.error);return;}
+   if(data?.configured?.openai)setMessage('المساعد جاهز. النموذج: '+data.configured.model);
+   else setMessage('خدمة المساعد متصلة، لكن مفتاح OpenAI غير مضبوط في أسرار Supabase.');
+  }catch{
+   setMessage('تعذر فحص المساعد بسبب مشكلة اتصال. أعد المحاولة بعد التحقق من الإنترنت.');
+  }finally{setAiBusy(false);}
+ }
  async function scheduleDraft(id:string,value:string){const plannedFor=value?new Date(value).toISOString():null;const draft=drafts.find(item=>item.id===id);if(!draft)return;setDrafts(prev=>prev.map(item=>item.id===id?{...item,plannedFor}:item));if(user){const {error}=await supabase.from('content_drafts').upsert({id,user_id:user.id,title:draft.title,body:draft.body,status:draft.status,planned_for:plannedFor,updated_at:new Date().toISOString()},{onConflict:'id'});if(error){setMessage('حُفظ الموعد محليًا لكن تعذرت مزامنته: '+error.message);return;}}setMessage(plannedFor?'تم حفظ موعد الخطة التحريرية.':'تم إلغاء موعد الخطة التحريرية.');}
  async function deleteDraft(id:string){const isRemoteId=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id);if(user&&isRemoteId){const {error}=await supabase.from('content_drafts').delete().eq('id',id);if(error){setMessage('تعذر حذف المسودة من السحابة: '+error.message);return;}}setDrafts(prev=>prev.filter(x=>x.id!==id));setMessage(user&&isRemoteId?'تم حذف المسودة من الجهاز والسحابة.':'تم حذف المسودة من هذا الجهاز.');}
  function downloadReport(){const data={schema:'nasser-social-ai-backup',version:1,generated_at:new Date().toISOString(),posts,drafts,summary:{posts_count:posts.length,engagement:totals}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
