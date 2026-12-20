@@ -1,4 +1,5 @@
-import { useState, type User } from 'react';
+import { useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { CheckCircle2, Send, ShieldCheck, ExternalLink } from 'lucide-react';
 import { supabase } from './supabase';
 
