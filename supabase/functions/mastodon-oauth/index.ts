@@ -265,7 +265,12 @@ Deno.serve(async (req: Request) => {
       const published = await fetch(`${credential.instance_url}/api/v1/statuses`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ status: statusText, visibility: "public" }),
+        body: JSON.stringify({
+          status: statusText,
+          visibility: ["unlisted", "private", "direct", "public"].includes(body.visibility)
+            ? body.visibility
+            : "unlisted"
+        }),
       });
       const result = await published.json().catch(() => ({}));
       if (!published.ok) return json({ error: "publish_failed", details: result?.error ?? "Mastodon rejected the post" }, 502);

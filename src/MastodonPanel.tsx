@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
@@ -35,6 +35,9 @@ export default function MastodonPanel({ user }: { user: User | null }) {
   const [posts, setPosts] = useState<Array<{id:string;content:string;created_at:string|null;url:string|null;replies_count:number;favourites_count:number;reblogs_count:number}>>([]);
   const [notifications, setNotifications] = useState<Array<{id:string;type:string;created_at:string|null;account:{acct:string;display_name:string};status:{content:string;url:string|null}|null}>>([]);
   const [draft, setDraft] = useState('');
+  const [visibility, setVisibility] = useState<'unlisted' | 'private' | 'public' | 'direct'>('unlisted');
+  const [lastPublished, setLastPublished] = useState<{ url: string | null; created_at: string | null } | null>(null);
+  const publishGuard = useRef(false);
   const [activityStatus, setActivityStatus] = useState('');
   const [notificationsScopeMissing, setNotificationsScopeMissing] = useState(false);
   const activeAccount = accounts.find(a => a.connection_status === 'connected');
@@ -74,7 +77,11 @@ export default function MastodonPanel({ user }: { user: User | null }) {
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
-    try { setDraft(localStorage.getItem('nasser-mastodon-draft') || ''); } catch { /* storage may be unavailable */ }
+    try {
+      setDraft(localStorage.getItem('nasser-mastodon-draft') || '');
+      const savedVisibility = localStorage.getItem('nasser-mastodon-visibility');
+      if (savedVisibility === 'unlisted' || savedVisibility === 'private' || savedVisibility === 'public' || savedVisibility === 'direct') setVisibility(savedVisibility);
+    } catch { /* storage may be unavailable */ }
   }, []);
 
   async function loadActivity(kind: 'statuses' | 'notifications') {
@@ -146,29 +153,44 @@ export default function MastodonPanel({ user }: { user: User | null }) {
   function saveDraft() {
     try {
       localStorage.setItem('nasser-mastodon-draft', draft);
-      setActivityStatus('تم حفظ المسودة على هذا الجهاز.');
+      localStorage.setItem('nasser-mastodon-visibility', visibility);
+      setActivityStatus('تم حفظ المسودة ومستوى ظهورها على هذا الجهاز.');
     } catch {
       setActivityStatus('تعذر حفظ المسودة على هذا الجهاز.');
     }
   }
 
   async function publishDraft() {
-    if (!activeAccount || !draft.trim()) return;
-    if (!window.confirm('هل تؤكد نشر هذا النص علنًا على Mastodon؟ لن يتم النشر إلا بعد تأكيدك.')) return;
+    if (!activeAccount || !draft.trim() || busy || publishGuard.current) return;
+    const text = draft.trim();
+    const visibilityLabel = visibility === 'unlisted' ? 'غير مُدرج' : visibility === 'private' ? 'للمتابعين' : visibility === 'direct' ? 'مباشر للمذكورين' : 'عام';
+    if (!window.confirm(`سيُنشر النص التالي على Mastodon بمستوى ظهور: ${visibilityLabel}.\n\n${text.slice(0, 500)}${text.length > 500 ? '…' : ''}\n\nهل تؤكد النشر؟`)) return;
+    publishGuard.current = true;
     setBusy(true);
     setActivityStatus('جارٍ إرسال المنشور...');
-    const { data, error } = await supabase.functions.invoke('mastodon-oauth', {
-      body: { action: 'publish', account_id: activeAccount.id, status: draft.trim() },
-    });
-    setBusy(false);
-    if (error || !data?.success) {
-      setActivityStatus('لم يتم النشر. راجع النص أو أعد المحاولة لاحقًا.');
-      return;
+    try {
+      const { data, error } = await supabase.functions.invoke('mastodon-oauth', {
+        body: { action: 'publish', account_id: activeAccount.id, status: text, visibility },
+      });
+      if (error || !data?.success) {
+        setActivityStatus(error
+          ? 'لم يصل تأكيد نهائي من الخادم. احتفظنا بالمسودة؛ افحص حسابك قبل إعادة المحاولة لتجنب تكرار المنشور.'
+          : data?.error === 'invalid_status_text'
+            ? 'النص فارغ أو يتجاوز الحد المسموح.'
+            : 'لم يؤكد Mastodon نجاح النشر. احتفظنا بالمسودة؛ افحص حسابك قبل إعادة المحاولة.');
+        return;
+      }
+      setLastPublished({ url: typeof data.status?.url === 'string' ? data.status.url : null, created_at: data.status?.created_at ?? new Date().toISOString() });
+      setDraft('');
+      try { localStorage.removeItem('nasser-mastodon-draft'); } catch { /* ignore */ }
+      setActivityStatus('أكد Mastodon نجاح النشر.');
+      await loadActivity('statuses');
+    } catch {
+      setActivityStatus('انقطع الاتصال ولم تصل نتيجة مؤكدة. احتفظنا بالمسودة؛ افحص حسابك قبل إعادة المحاولة لتجنب التكرار.');
+    } finally {
+      setBusy(false);
+      publishGuard.current = false;
     }
-    setDraft('');
-    try { localStorage.removeItem('nasser-mastodon-draft'); } catch { /* ignore */ }
-    setActivityStatus('تم النشر بنجاح.');
-    await loadActivity('statuses');
   }
 
   async function connect() {
@@ -272,11 +294,24 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       <div>
         <h4>مسودة منشور</h4>
         <textarea value={draft} onChange={e => setDraft(e.target.value)} maxLength={5000} rows={4} placeholder="اكتب منشورك هنا... لن يُنشر تلقائيًا." style={{ width:'100%', boxSizing:'border-box' }} />
-        <small>{draft.length}/5000 حرف</small>
+        <div className="settings-actions" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>مستوى الظهور
+            <select value={visibility} onChange={e => setVisibility(e.target.value as typeof visibility)} disabled={busy} aria-label="مستوى ظهور منشور Mastodon">
+              <option value="unlisted">غير مُدرج — لا يظهر في الاستكشاف العام</option>
+              <option value="private">للمتابعين فقط</option>
+              <option value="direct">مباشر للمذكورين</option>
+              <option value="public">عام</option>
+            </select>
+          </label>
+          <small>{draft.length}/5000 حرف</small>
+        </div>
         <div className="settings-actions">
           <button className="outline" disabled={busy || !draft.trim()} onClick={saveDraft}>حفظ المسودة</button>
-          <button className="primary" disabled={busy || !draft.trim()} onClick={() => void publishDraft()}>مراجعة ونشر بموافقتي</button>
+          <button className="primary" disabled={busy || !draft.trim()} onClick={() => void publishDraft()}>{busy ? 'جارٍ النشر...' : 'مراجعة ونشر بموافقتي'}</button>
         </div>
+        {lastPublished && <div className="notice" role="status">
+          <div><b>آخر عملية نشر مؤكدة</b><span>{lastPublished.created_at ? new Date(lastPublished.created_at).toLocaleString() : 'تم النشر'}</span>{lastPublished.url && <a href={lastPublished.url} target="_blank" rel="noreferrer">فتح المنشور في Mastodon</a>}</div>
+        </div>}
       </div>
     </div>}
   </section>;
