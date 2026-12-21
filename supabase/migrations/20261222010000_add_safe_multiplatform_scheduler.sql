@@ -1,5 +1,9 @@
 -- Safe, user-approved scheduled publishing across connected social accounts.
 -- No content is generated or published unless the user explicitly queues it.
+-- The cron job is intentionally NOT created here: deployment must first be
+-- completed on the intended Supabase project, then its project URL is added
+-- to Vault and the job is scheduled using the project-local URL.
+
 create table if not exists public.scheduled_social_posts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -51,20 +55,3 @@ grant execute on function public.verify_social_scheduler_cron_secret(text) to se
 
 select vault.create_secret(replace(gen_random_uuid()::text, '-', ''), 'social_scheduler_cron_secret')
 where not exists (select 1 from vault.secrets where name = 'social_scheduler_cron_secret');
-
-select cron.schedule(
-  'nasser-safe-social-scheduler',
-  '* * * * *',
-  $job$
-    select net.http_post(
-      url := 'https://jokwkhgwqgscflyubfoc.supabase.co/functions/v1/social-scheduler',
-      headers := jsonb_build_object(
-        'Content-Type', 'application/json',
-        'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'social_scheduler_cron_secret')
-      ),
-      body := '{"action":"run_due"}'::jsonb,
-      timeout_milliseconds := 45000
-    );
-  $job$
-)
-where not exists (select 1 from cron.job where jobname = 'nasser-safe-social-scheduler');
