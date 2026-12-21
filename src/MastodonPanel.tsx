@@ -248,7 +248,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       <p className="status" aria-live="polite">{activityStatus}</p>
       {notificationsScopeMissing && <div className="notice" role="status">
         <div><b>إذن الإشعارات غير متاح حاليًا</b><span>حسابك متصل، لكن إذن read:notifications غير موجود في التفويض الحالي. اضغط «تجديد صلاحيات Mastodon» وأكمل الموافقة في موقع Mastodon؛ لن يتم ذلك تلقائيًا.</span></div>
-      </div>
+      </div>}
       <div>
         <h4>المنشورات الأخيرة</h4>
         {posts.length === 0 && <p className="muted">لا توجد منشورات لعرضها حاليًا، أو لم يتم تحميلها بعد.</p>}
