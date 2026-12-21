@@ -146,16 +146,185 @@ async function getCredential(accountId: string, userId: string) {
   return { account, credential };
 }
 
+
+function adenDateParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Aden", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return { date: `${values.year}-${values.month}-${values.day}`, time: `${values.hour}:${values.minute}` };
+}
+
+async function pauseAutomation(accountId: string, userId: string, reason: string) {
+  await admin.from("x_adkar_automation_settings").update({
+    enabled: false, paused_reason: reason, updated_at: new Date().toISOString(),
+  }).eq("social_account_id", accountId).eq("user_id", userId);
+}
+
+async function runScheduledAutomation() {
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
+  const { data: staleRows } = await admin.from("x_adkar_queue")
+    .select("id,social_account_id,user_id")
+    .eq("status", "processing").lt("created_at", staleBefore).limit(50);
+  for (const row of staleRows ?? []) {
+    await admin.from("x_adkar_queue").update({
+      status: "ambiguous", error_code: "stale_processing_result_unknown",
+    }).eq("id", row.id).eq("status", "processing");
+    await pauseAutomation(row.social_account_id, row.user_id, "ambiguous_publish_result");
+  }
+
+  const { data: settings, error } = await admin.from("x_adkar_automation_settings")
+    .select("social_account_id,user_id,schedule_time,timezone,last_scheduled_date")
+    .eq("enabled", true).limit(50);
+  if (error) return json({ error: "automation_settings_unavailable" }, 500);
+
+  let published = 0;
+  let skipped = 0;
+  let paused = 0;
+  for (const setting of settings ?? []) {
+    const local = adenDateParts();
+    if (local.time < String(setting.schedule_time).slice(0, 5)) { skipped++; continue; }
+    if (setting.last_scheduled_date === local.date) { skipped++; continue; }
+
+    const { data: account } = await admin.from("social_accounts")
+      .select("id,connection_status")
+      .eq("id", setting.social_account_id).eq("user_id", setting.user_id)
+      .eq("provider", "x").maybeSingle();
+    if (!account || account.connection_status !== "connected") {
+      await pauseAutomation(setting.social_account_id, setting.user_id, "x_account_disconnected");
+      paused++; continue;
+    }
+
+    const { data: pick, error: pickError } = await admin.rpc("x_adkar_pick", {
+      p_account_id: setting.social_account_id,
+    }).maybeSingle();
+    if (pickError || !pick?.content) {
+      await pauseAutomation(setting.social_account_id, setting.user_id, "no_unused_adkar_available");
+      paused++; continue;
+    }
+
+    // Keep the source dhikr verbatim; add only a short neutral heading for X.
+    const postText = `ذكر اليوم\n\n${String(pick.content).trim()}`;
+    if (postText.length > 280) {
+      await pauseAutomation(setting.social_account_id, setting.user_id, "content_exceeds_x_limit");
+      paused++; continue;
+    }
+    const contentHash = await sha256Hex(postText);
+    const { data: queued, error: queueError } = await admin.from("x_adkar_queue").insert({
+      social_account_id: setting.social_account_id,
+      user_id: setting.user_id,
+      scheduled_date: local.date,
+      scheduled_at: now.toISOString(),
+      category: String(pick.category ?? "adkar"),
+      content: postText,
+      content_hash: contentHash,
+      status: "queued",
+    }).select("id,idempotency_key,content").single();
+
+    if (queueError || !queued) {
+      if (queueError?.code === "23505") {
+        await admin.from("x_adkar_automation_settings").update({
+          last_scheduled_date: local.date, updated_at: now.toISOString(),
+        }).eq("social_account_id", setting.social_account_id).eq("user_id", setting.user_id);
+        skipped++;
+        continue;
+      }
+      await pauseAutomation(setting.social_account_id, setting.user_id, "queue_reservation_failed");
+      paused++; continue;
+    }
+    await admin.from("x_adkar_automation_settings").update({
+      last_scheduled_date: local.date, updated_at: now.toISOString(),
+    }).eq("social_account_id", setting.social_account_id).eq("user_id", setting.user_id);
+
+    const { data: claim } = await admin.from("x_adkar_queue").update({ status: "processing" })
+      .eq("id", queued.id).eq("status", "queued")
+      .select("id").maybeSingle();
+    if (!claim) { skipped++; continue; }
+
+    const credentialResult = await getCredential(setting.social_account_id, setting.user_id);
+    if ("error" in credentialResult) {
+      await admin.from("x_adkar_queue").update({
+        status: "failed", error_code: credentialResult.error,
+      }).eq("id", queued.id);
+      await pauseAutomation(setting.social_account_id, setting.user_id, credentialResult.error);
+      paused++; continue;
+    }
+    const scopes = Array.isArray(credentialResult.credential.scopes) ? credentialResult.credential.scopes : [];
+    if (!scopes.includes("tweet.write")) {
+      await admin.from("x_adkar_queue").update({ status: "failed", error_code: "tweet_write_scope_missing" }).eq("id", queued.id);
+      await pauseAutomation(setting.social_account_id, setting.user_id, "tweet_write_scope_missing");
+      paused++; continue;
+    }
+
+    try {
+      const response = await fetch("https://api.x.com/2/tweets", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${credentialResult.credential.access_token}`,
+          "Content-Type": "application/json",
+          // Reuse the same key for this queue item; ambiguous outcomes are never retried automatically.
+          "Idempotency-Key": String(queued.idempotency_key),
+        },
+        body: JSON.stringify({ text: queued.content }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.ok && typeof payload?.data?.id === "string") {
+        const postId = String(payload.data.id);
+        const { error: saveError } = await admin.from("x_adkar_queue").update({
+          status: "published", provider_post_id: postId,
+          permalink: `https://x.com/i/status/${postId}`,
+          http_status: response.status, published_at: new Date().toISOString(),
+        }).eq("id", queued.id).eq("status", "processing");
+        if (saveError) {
+          await pauseAutomation(setting.social_account_id, setting.user_id, "publish_saved_uncertainly");
+          paused++;
+        } else published++;
+        continue;
+      }
+      const ambiguous = response.status >= 500;
+      await admin.from("x_adkar_queue").update({
+        status: ambiguous ? "ambiguous" : "failed",
+        http_status: response.status,
+        error_code: `x_api_${response.status}`,
+      }).eq("id", queued.id).eq("status", "processing");
+      await pauseAutomation(setting.social_account_id, setting.user_id,
+        ambiguous ? "ambiguous_publish_result" : response.status === 429 ? "x_rate_limited" : "x_publish_failed");
+      paused++;
+    } catch {
+      await admin.from("x_adkar_queue").update({
+        status: "ambiguous", error_code: "network_result_unknown",
+      }).eq("id", queued.id).eq("status", "processing");
+      await pauseAutomation(setting.social_account_id, setting.user_id, "ambiguous_publish_result");
+      paused++;
+    }
+  }
+  return json({ success: true, published, skipped, paused });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const url = new URL(req.url);
   if (url.pathname.endsWith("/callback") && req.method === "GET") return await callback(req);
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!SERVICE_KEY) { console.error("x-oauth: missing Supabase server credential"); return json({ error: "server_not_configured", missing: ["SUPABASE_SERVICE_ROLE_KEY"] }, 503); }
-  const user = await requireUser(req);
-  if (!user) return json({ error: "unauthorized" }, 401);
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
+
+  if (body.action === "run_scheduled") {
+    const cronSecret = req.headers.get("x-cron-secret") ?? "";
+    if (!cronSecret) return json({ error: "unauthorized" }, 401);
+    const { data: validSecret, error: secretError } = await admin.rpc("verify_x_adkar_cron_secret", {
+      p_secret: cronSecret,
+    });
+    if (secretError || validSecret !== true) return json({ error: "unauthorized" }, 401);
+    return await runScheduledAutomation();
+  }
+
+  const user = await requireUser(req);
+  if (!user) return json({ error: "unauthorized" }, 401);
 
   if (body.action === "start") {
     const missing = [!CLIENT_ID && "X_CLIENT_ID", !CLIENT_SECRET && "X_CLIENT_SECRET"].filter(Boolean);
@@ -226,6 +395,54 @@ Deno.serve(async (req: Request) => {
       .eq("id", accountId).eq("user_id", user.id);
     if (error) return json({ error: "disconnect_failed" }, 500);
     return json({ success: true });
+  }
+
+
+  if (body.action === "automation_status") {
+    const accountId = typeof body.account_id === "string" ? body.account_id : "";
+    if (!accountId) return json({ error: "account_id_required" }, 400);
+    const { data: account } = await admin.from("social_accounts").select("id")
+      .eq("id", accountId).eq("user_id", user.id).eq("provider", "x").maybeSingle();
+    if (!account) return json({ error: "account_not_found" }, 404);
+    const { data: setting } = await admin.from("x_adkar_automation_settings")
+      .select("enabled,schedule_time,timezone,paused_reason,consent_at,last_scheduled_date")
+      .eq("social_account_id", accountId).eq("user_id", user.id).maybeSingle();
+    const { data: latest } = await admin.from("x_adkar_queue")
+      .select("status,permalink,published_at,created_at,error_code")
+      .eq("social_account_id", accountId).eq("user_id", user.id)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    return json({ automation: setting ?? { enabled: false, schedule_time: "20:00:00", timezone: "Asia/Aden" }, latest });
+  }
+
+  if (body.action === "automation_enable") {
+    const accountId = typeof body.account_id === "string" ? body.account_id : "";
+    const scheduleTime = typeof body.schedule_time === "string" ? body.schedule_time : "20:00";
+    if (!accountId || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(scheduleTime)) {
+      return json({ error: "invalid_automation_settings" }, 400);
+    }
+    const result = await getCredential(accountId, user.id);
+    if ("error" in result) return json({ error: result.error }, 401);
+    const scopes = Array.isArray(result.credential.scopes) ? result.credential.scopes : [];
+    if (!scopes.includes("tweet.write") || !scopes.includes("offline.access")) {
+      return json({ error: "required_scopes_missing" }, 403);
+    }
+    const { error } = await admin.from("x_adkar_automation_settings").upsert({
+      social_account_id: accountId, user_id: user.id, enabled: true,
+      consent_at: new Date().toISOString(), schedule_time: scheduleTime,
+      timezone: "Asia/Aden", paused_reason: null, updated_at: new Date().toISOString(),
+    }, { onConflict: "social_account_id" });
+    if (error) return json({ error: "automation_enable_failed" }, 500);
+    return json({ success: true, enabled: true, schedule_time: scheduleTime, timezone: "Asia/Aden" });
+  }
+
+  if (body.action === "automation_pause") {
+    const accountId = typeof body.account_id === "string" ? body.account_id : "";
+    if (!accountId) return json({ error: "account_id_required" }, 400);
+    const { error } = await admin.from("x_adkar_automation_settings").update({
+      enabled: false, paused_reason: "user_paused", updated_at: new Date().toISOString(),
+    }).eq("social_account_id", accountId).eq("user_id", user.id);
+    if (error) return json({ error: "automation_pause_failed" }, 500);
+    return json({ success: true, enabled: false });
   }
 
   if (body.action === "publish") {
