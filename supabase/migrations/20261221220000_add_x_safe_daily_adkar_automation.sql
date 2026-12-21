@@ -60,7 +60,7 @@ set search_path = ''
 as $$
   select candidate.category,
          candidate.content,
-         encode(extensions.digest(E'ذكر اليوم\\n\\n' || candidate.content, 'sha256'), 'hex') as content_hash
+         encode(extensions.digest(E'ذكر اليوم\n\n' || candidate.content, 'sha256'), 'hex') as content_hash
   from (
     select cat.key as category, item->>'content' as content
     from private.adkar_source src
@@ -73,7 +73,7 @@ as $$
     select 1
     from public.x_adkar_queue q
     where q.social_account_id = p_account_id
-      and q.content_hash = encode(extensions.digest(E'ذكر اليوم\\n\\n' || candidate.content, 'sha256'), 'hex')
+      and q.content_hash = encode(extensions.digest(E'ذكر اليوم\n\n' || candidate.content, 'sha256'), 'hex')
       and q.status in ('queued','processing','published','ambiguous')
   )
   order by random()
