@@ -311,7 +311,6 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       {notificationsScopeMissing && <div className="notice" role="status">
         <div><b>إذن الإشعارات غير متاح حاليًا</b><span>حسابك متصل، لكن إذن read:notifications غير موجود في التفويض الحالي. اضغط «تجديد صلاحيات Mastodon» وأكمل الموافقة في موقع Mastodon؛ لن يتم ذلك تلقائيًا.</span></div>
       </div>}
-      </section>
       <div>
         <h4>المنشورات الأخيرة</h4>
         {posts.length === 0 && <p className="muted">لا توجد منشورات لعرضها حاليًا، أو لم يتم تحميلها بعد.</p>}
@@ -387,5 +386,6 @@ export default function MastodonPanel({ user }: { user: User | null }) {
               <p>{event.label}</p>
               <small>{new Date(event.at).toLocaleString()}</small>
             </div>)}
+      </section>
   </section>;
 }
