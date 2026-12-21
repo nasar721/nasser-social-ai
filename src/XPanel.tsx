@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
@@ -19,6 +19,7 @@ export default function XPanel({ user }: { user: User | null }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('سجّل الدخول إلى مساحة العمل لبدء ربط X.');
   const [lastPostUrl, setLastPostUrl] = useState('');
+  const publishGuard = useRef(false);
   const active = accounts.find(account => account.connection_status === 'connected');
 
   async function refresh() {
@@ -75,23 +76,34 @@ export default function XPanel({ user }: { user: User | null }) {
   }
 
   async function publish() {
-    if (!active || !draft.trim() || busy) return;
+    if (!active || !draft.trim() || busy || publishGuard.current) return;
+    publishGuard.current = true;
     const text = draft.trim();
     const containsUrl = /https?:\/\//i.test(text);
     const confirmed = window.confirm(
       `سيُنشر هذا النص علنًا على X باسم الحساب المرتبط. قد تُحتسب تكلفة API على الطلب، وقد تكون أعلى إذا احتوى المنشور على رابط.${containsUrl ? '\\n\\nلاحظ: يحتوي النص على رابط.' : ''}\\n\\nهل تؤكد النشر الآن؟`
     );
-    if (!confirmed) return;
+    if (!confirmed) { publishGuard.current = false; return; }
     setBusy(true);
     setStatus('جارٍ إرسال المنشور إلى X...');
-    const { data, error } = await supabase.functions.invoke('x-oauth', {
-      body: { action: 'publish', account_id: active.id, text },
-    });
+    let data: any;
+    let error: any;
+    try {
+      ({ data, error } = await supabase.functions.invoke('x-oauth', {
+        body: { action: 'publish', account_id: active.id, text },
+      }));
+    } catch {
+      setBusy(false);
+      publishGuard.current = false;
+      setStatus('انقطع الاتصال قبل وصول نتيجة النشر. تحقّق من حسابك ومنشوراتك على X قبل إعادة المحاولة لتجنب التكرار.');
+      return;
+    }
     setBusy(false);
+    publishGuard.current = false;
     if (error || !data?.success) {
       setStatus(data?.error === 'token_expired'
-        ? 'انتهت صلاحية التفويض. افصل الحساب ثم أعد ربطه.'
-        : 'لم يتم النشر. راجع صلاحية API والرصيد والاتصال ثم أعد المحاولة.');
+        ? 'انتهت صلاحية التفويض. أعد ربط الحساب قبل المحاولة مجددًا.'
+        : 'لم يصل تأكيد نهائي من X. تحقّق من حسابك ومنشوراتك أولًا قبل إعادة المحاولة لتجنب تكرار المنشور.');
       return;
     }
     setLastPostUrl(typeof data.url === 'string' ? data.url : '');

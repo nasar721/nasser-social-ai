@@ -126,6 +126,7 @@ async function getCredential(accountId: string, userId: string) {
     const response = await tokenRequest(new URLSearchParams({ grant_type: "refresh_token", refresh_token: credential.refresh_token, client_id: CLIENT_ID }));
     if (!response.ok) return { error: "token_expired" as const };
     const refreshed = await response.json();
+    if (typeof refreshed.access_token !== "string" || !refreshed.access_token) return { error: "credential_refresh_failed" as const };
     const { error: updateError } = await admin.from("x_credentials").update({
       access_token: refreshed.access_token,
       refresh_token: refreshed.refresh_token ?? credential.refresh_token,
@@ -134,7 +135,13 @@ async function getCredential(accountId: string, userId: string) {
       updated_at: new Date().toISOString(),
     }).eq("social_account_id", accountId).eq("user_id", userId);
     if (updateError) return { error: "credential_refresh_failed" as const };
-    return { account, credential: { ...credential, access_token: refreshed.access_token } };
+    return { account, credential: {
+      ...credential,
+      access_token: refreshed.access_token,
+      refresh_token: refreshed.refresh_token ?? credential.refresh_token,
+      token_expires_at: refreshed.expires_in ? new Date(Date.now() + Number(refreshed.expires_in) * 1000).toISOString() : null,
+      scopes: typeof refreshed.scope === "string" ? refreshed.scope.split(" ") : credential.scopes,
+    } };
   }
   return { account, credential };
 }
