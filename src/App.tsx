@@ -143,7 +143,8 @@ export default function App(){
  <footer>© 2026 NASSER SOCIAL AI <span>مصمم لإدارة المحتوى بمسؤولية وخصوصية</span></footer></main><AssistantDock user={user}/></div>
 }
 
-type AssistantMessage = { role: 'assistant' | 'user'; content: string };
+type AssistantMessage = { role: 'assistant' | 'user'; content: string; createdAt?: string };
+const assistantSuggestions = ['اقترح لي أفكار منشورات لهذا الأسبوع','اكتب لي منشورًا احترافيًا عن الذكاء الاصطناعي','راجع هذا النص وحسّن افتتاحيته'];
 function AssistantDock({user}:{user:User|null}) {
  const [open,setOpen]=useState(false);
  const [input,setInput]=useState('');
@@ -153,14 +154,17 @@ function AssistantDock({user}:{user:User|null}) {
  const endRef=useRef<HTMLDivElement|null>(null);
  useEffect(()=>{try{localStorage.setItem('nsa_assistant_messages',JSON.stringify(messages.slice(-81)));}catch{}},[messages]);
  useEffect(()=>{if(open)endRef.current?.scrollIntoView({behavior:'smooth',block:'end'});},[messages,busy,open]);
- function sendMessage(event:FormEvent<HTMLFormElement>){
+ async function sendMessage(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   const prompt=input.trim();
   if(!prompt||busy)return;
-  const reply=localChatReply(prompt);
-  setMessages(prev=>[...prev,{role:'user',content:prompt},{role:'assistant',content:reply}]);
+  setBusy(true);
   setInput('');
   setNotice('');
+  await new Promise<void>(resolve=>window.setTimeout(resolve,280));
+  const createdAt=new Date().toISOString();
+  const reply=localChatReply(prompt);
+  setMessages(prev=>[...prev,{role:'user',content:prompt,createdAt},{role:'assistant',content:reply,createdAt}]);
   setBusy(false);
  }
  return <div className="assistant-dock">
@@ -171,7 +175,8 @@ function AssistantDock({user}:{user:User|null}) {
    </div>
    <div className="assistant-intro"><Sparkles size={15}/> يعمل محليًا دون مفتاح API — لا ينشر ولا يغيّر إعدادات حساباتك.</div>
    <div className="assistant-messages" aria-live="polite">
-    {messages.map((item,index)=><div className={`assistant-message ${item.role}`} key={index}><span>{item.content}</span></div>)}
+    {messages.map((item,index)=><div className={`assistant-message ${item.role}`} key={`${item.createdAt??'welcome'}-${index}`}><div className="assistant-bubble"><span>{item.content}</span><small>{item.createdAt?new Date(item.createdAt).toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'}):'رسالة ترحيبية'}</small></div></div>)}
+    {messages.length===1&&!busy&&<div className="assistant-suggestions" aria-label="اقتراحات للبدء">{assistantSuggestions.map(suggestion=><button type="button" key={suggestion} onClick={()=>setInput(suggestion)}>{suggestion}</button>)}</div>}
     {busy&&<div className="assistant-message assistant"><span className="assistant-thinking"><LoaderCircle size={15}/> جارٍ التحضير...</span></div>}
     <div ref={endRef}/>
    </div>
