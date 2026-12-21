@@ -251,7 +251,7 @@ async function runDue() {
         ambiguous++;
       } else published++;
     } catch (cause) {
-      const err = cause as Error & { httpStatus?: number };
+      const err = cause as Error & { httpStatus?: number; uncertain?: boolean };
       const uncertain = err.uncertain === true ||
         (typeof err.httpStatus === "number" && ((err.httpStatus >= 200 && err.httpStatus < 300) || err.httpStatus >= 500));
       const status = uncertain ? "ambiguous" : "failed";
