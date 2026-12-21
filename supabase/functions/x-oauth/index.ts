@@ -153,6 +153,13 @@ Deno.serve(async (req: Request) => {
   if (body.action === "start") {
     const missing = [!CLIENT_ID && "X_CLIENT_ID", !CLIENT_SECRET && "X_CLIENT_SECRET"].filter(Boolean);
     if (missing.length) { console.error("x-oauth: OAuth configuration incomplete", { missing }); return json({ error: "x_oauth_not_configured", missing }, 503); }
+    // Remove expired one-time OAuth sessions before creating a new one.
+    const { error: cleanupError } = await admin.from("x_oauth_states")
+      .delete().lt("expires_at", new Date().toISOString());
+    if (cleanupError) {
+      console.error("x-oauth: could not clean expired OAuth states");
+      return json({ error: "could_not_cleanup_oauth_state" }, 500);
+    }
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
     const challenge = base64url(await digest(verifier));
