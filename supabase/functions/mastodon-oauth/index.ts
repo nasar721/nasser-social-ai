@@ -9,22 +9,40 @@ const CLIENT_ID = Deno.env.get("MASTODON_CLIENT_ID");
 const CLIENT_SECRET = Deno.env.get("MASTODON_CLIENT_SECRET");
 const REDIRECT_URI = Deno.env.get("MASTODON_REDIRECT_URI") ??
   `${SUPABASE_URL}/functions/v1/mastodon-oauth/callback`;
-const SCOPES = "read:accounts read:statuses read:notifications write:statuses write:media";
+const SCOPES = "read:accounts read:statuses read:notifications write:statuses";
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const ALLOWED_ORIGINS = new Set([
+  "https://nasser-social-ai.vercel.app",
+  "http://localhost:5173",
+  "http://localhost:3000",
+]);
 
-function json(data: unknown, status = 200) {
+const allowedInstances = new Set(
+  (Deno.env.get("MASTODON_ALLOWED_INSTANCES") ?? "mastodon.social")
+    .split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+function corsHeadersFor(req: Request) {
+  const origin = req.headers.get("Origin") ?? "";
+  const allowed = ALLOWED_ORIGINS.has(origin);
+  return {
+    ...(allowed ? { "Access-Control-Allow-Origin": origin } : {}),
+    "Vary": "Origin",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+  };
+}
+
+function json(req: Request, data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" },
+    headers: { ...corsHeadersFor(req), "Content-Type": "application/json; charset=utf-8" },
   });
 }
 
@@ -56,12 +74,22 @@ function validInstance(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
     const u = new URL(value);
+    const host = u.hostname.toLowerCase();
     return u.protocol === "https:" && !u.username && !u.password &&
-      u.pathname === "/" && !u.search && !u.hash &&
-      /^[a-z0-9.-]+$/i.test(u.hostname);
+      !u.port && u.pathname === "/" && !u.search && !u.hash &&
+      /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(host) &&
+      !host.includes("..") && allowedInstances.has(host);
   } catch {
     return false;
   }
+}
+
+async function instanceFetch(instanceUrl: string, path: string, init: RequestInit = {}) {
+  if (!validInstance(instanceUrl)) throw new Error("mastodon_instance_not_allowed");
+  const base = new URL(instanceUrl);
+  const target = new URL(path, base);
+  if (target.origin !== base.origin) throw new Error("mastodon_instance_origin_mismatch");
+  return await fetch(target, { ...init, redirect: "error" });
 }
 
 async function callback(req: Request) {
@@ -75,21 +103,18 @@ async function callback(req: Request) {
   }
 
   const stateHash = await sha256(state);
+  // Atomic delete-and-return makes the state single-use even for concurrent callbacks.
   const { data: stateRow, error: stateError } = await admin
     .from("mastodon_oauth_states")
-    .select("user_id, instance_url, expires_at")
+    .delete()
     .eq("state_hash", stateHash)
+    .gt("expires_at", new Date().toISOString())
+    .select("user_id, instance_url, expires_at")
     .maybeSingle();
 
   if (stateError || !stateRow) return html("انتهت صلاحية جلسة الربط أو سبق استخدامها. ابدأ الربط من التطبيق مجددًا.", 400);
 
-  // Consume the one-time state before exchanging the authorization code.
-  await admin.from("mastodon_oauth_states").delete().eq("state_hash", stateHash);
-  if (new Date(stateRow.expires_at).getTime() < Date.now()) {
-    return html("انتهت صلاحية جلسة الربط. ابدأ الربط من التطبيق مجددًا.", 400);
-  }
-
-  const tokenResponse = await fetch(`${stateRow.instance_url}/oauth/token`, {
+  const tokenResponse = await instanceFetch(stateRow.instance_url, "/oauth/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -108,7 +133,7 @@ async function callback(req: Request) {
     return html("لم يُرجع Mastodon رمز وصول صالحًا.", 502);
   }
 
-  const profileResponse = await fetch(`${stateRow.instance_url}/api/v1/accounts/verify_credentials`, {
+  const profileResponse = await instanceFetch(stateRow.instance_url, "/api/v1/accounts/verify_credentials", {
     headers: { Authorization: `Bearer ${tokenData.access_token}` },
   });
   if (!profileResponse.ok) return html("تم التفويض لكن تعذر التحقق من الحساب لدى Mastodon.", 502);
@@ -160,26 +185,26 @@ async function callback(req: Request) {
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeadersFor(req) });
 
   const url = new URL(req.url);
   if (url.pathname.endsWith("/callback") && req.method === "GET") {
     return await callback(req);
   }
 
-  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  if (!SERVICE_KEY) return json({ error: "server_not_configured" }, 503);
+  if (req.method !== "POST") return json(req, { error: "method_not_allowed" }, 405);
+  if (!SERVICE_KEY) return json(req, { error: "server_not_configured" }, 503);
 
   const user = await requireUser(req);
-  if (!user) return json({ error: "unauthorized" }, 401);
+  if (!user) return json(req, { error: "unauthorized" }, 401);
 
   let body: Record<string, unknown>;
-  try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  try { body = await req.json(); } catch { return json(req, { error: "invalid_json" }, 400); }
 
   if (body.action === "start") {
-    if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: "mastodon_oauth_not_configured" }, 503);
+    if (!CLIENT_ID || !CLIENT_SECRET) return json(req, { error: "mastodon_oauth_not_configured" }, 503);
     const instance = body.instance_url ?? "https://mastodon.social";
-    if (!validInstance(instance)) return json({ error: "invalid_instance_url" }, 400);
+    if (!validInstance(instance)) return json(req, { error: "invalid_instance_url" }, 400);
 
     const state = crypto.randomUUID() + crypto.randomUUID();
     const { error } = await admin.from("mastodon_oauth_states").insert({
@@ -188,7 +213,7 @@ Deno.serve(async (req: Request) => {
       instance_url: instance,
       expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     });
-    if (error) return json({ error: "could_not_create_oauth_state" }, 500);
+    if (error) return json(req, { error: "could_not_create_oauth_state" }, 500);
 
     const authorize = new URL(`${instance}/oauth/authorize`);
     authorize.search = new URLSearchParams({
@@ -198,7 +223,7 @@ Deno.serve(async (req: Request) => {
       scope: SCOPES,
       state,
     }).toString();
-    return json({ authorization_url: authorize.toString() });
+    return json(req, { authorization_url: authorize.toString() });
   }
 
   if (body.action === "status") {
@@ -206,31 +231,31 @@ Deno.serve(async (req: Request) => {
       .select("id, display_name, external_account_id, connection_status, connected_at")
       .eq("user_id", user.id)
       .eq("provider", "mastodon");
-    if (error) return json({ error: "status_unavailable" }, 500);
-    return json({ accounts: data ?? [] });
+    if (error) return json(req, { error: "status_unavailable" }, 500);
+    return json(req, { accounts: data ?? [] });
   }
 
   if (body.action === "profile") {
     const accountId = typeof body.account_id === "string" ? body.account_id : "";
-    if (!accountId) return json({ error: "account_id_required" }, 400);
+    if (!accountId) return json(req, { error: "account_id_required" }, 400);
 
     const { data: account, error: accountError } = await admin.from("social_accounts")
       .select("id, external_account_id")
       .eq("id", accountId).eq("user_id", user.id).eq("provider", "mastodon")
       .eq("connection_status", "connected").maybeSingle();
-    if (accountError || !account) return json({ error: "account_not_found" }, 404);
+    if (accountError || !account) return json(req, { error: "account_not_found" }, 404);
 
     const { data: credential, error: credentialError } = await admin.from("mastodon_credentials")
       .select("instance_url, access_token")
       .eq("social_account_id", accountId).eq("user_id", user.id).maybeSingle();
-    if (credentialError || !credential) return json({ error: "credentials_not_found" }, 404);
+    if (credentialError || !credential) return json(req, { error: "credentials_not_found" }, 404);
 
-    const response = await fetch(`${credential.instance_url}/api/v1/accounts/verify_credentials`, {
+    const response = await instanceFetch(credential.instance_url, "/api/v1/accounts/verify_credentials", {
       headers: { Authorization: `Bearer ${credential.access_token}` },
     });
-    if (!response.ok) return json({ error: "mastodon_profile_unavailable" }, 502);
+    if (!response.ok) return json(req, { error: "mastodon_profile_unavailable" }, 502);
     const profile = await response.json();
-    return json({ profile: {
+    return json(req, { profile: {
       id: String(profile.id),
       username: String(profile.username ?? ""),
       acct: String(profile.acct ?? profile.username ?? ""),
@@ -243,26 +268,26 @@ Deno.serve(async (req: Request) => {
 
   if (["statuses", "notifications", "publish"].includes(String(body.action))) {
     const accountId = typeof body.account_id === "string" ? body.account_id : "";
-    if (!accountId) return json({ error: "account_id_required" }, 400);
+    if (!accountId) return json(req, { error: "account_id_required" }, 400);
     const { data: account } = await admin.from("social_accounts")
       .select("id, external_account_id")
       .eq("id", accountId).eq("user_id", user.id).eq("provider", "mastodon")
       .eq("connection_status", "connected").maybeSingle();
-    if (!account) return json({ error: "account_not_found" }, 404);
+    if (!account) return json(req, { error: "account_not_found" }, 404);
     const { data: credential } = await admin.from("mastodon_credentials")
       .select("instance_url, access_token, scopes").eq("social_account_id", accountId)
       .eq("user_id", user.id).maybeSingle();
-    if (!credential) return json({ error: "credentials_not_found" }, 404);
+    if (!credential) return json(req, { error: "credentials_not_found" }, 404);
     if (body.action === "notifications" &&
       !(Array.isArray(credential.scopes) && credential.scopes.includes("read:notifications"))) {
-      return json({ error: "notification_scope_missing", required_scope: "read:notifications" }, 403);
+      return json(req, { error: "notification_scope_missing", required_scope: "read:notifications" }, 403);
     }
 
     const headers = { Authorization: `Bearer ${credential.access_token}` };
     if (body.action === "publish") {
       const statusText = typeof body.status === "string" ? body.status.trim() : "";
-      if (!statusText || statusText.length > 5000) return json({ error: "invalid_status_text" }, 400);
-      const published = await fetch(`${credential.instance_url}/api/v1/statuses`, {
+      if (!statusText || statusText.length > 5000) return json(req, { error: "invalid_status_text" }, 400);
+      const published = await instanceFetch(credential.instance_url, "/api/v1/statuses", {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -273,8 +298,8 @@ Deno.serve(async (req: Request) => {
         }),
       });
       const result = await published.json().catch(() => ({}));
-      if (!published.ok) return json({ error: "publish_failed", details: result?.error ?? "Mastodon rejected the post" }, 502);
-      return json({ success: true, status: {
+      if (!published.ok) return json(req, { error: "publish_failed", details: result?.error ?? "Mastodon rejected the post" }, 502);
+      return json(req, { success: true, status: {
         id: String(result.id), url: typeof result.url === "string" ? result.url : null,
         content: typeof result.content === "string" ? result.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : statusText,
         created_at: result.created_at ?? null
@@ -284,16 +309,16 @@ Deno.serve(async (req: Request) => {
     const endpoint = body.action === "statuses"
       ? `/api/v1/accounts/${encodeURIComponent(account.external_account_id)}/statuses?limit=10&exclude_reblogs=true`
       : "/api/v1/notifications?limit=10";
-    const response = await fetch(`${credential.instance_url}${endpoint}`, { headers });
+    const response = await instanceFetch(credential.instance_url, endpoint, { headers });
     const result = await response.json().catch(() => []);
-    if (!response.ok || !Array.isArray(result)) return json({ error: "mastodon_read_failed" }, 502);
-    if (body.action === "statuses") return json({ statuses: result.map((item: any) => ({
+    if (!response.ok || !Array.isArray(result)) return json(req, { error: "mastodon_read_failed" }, 502);
+    if (body.action === "statuses") return json(req, { statuses: result.map((item: any) => ({
       id: String(item.id), content: String(item.content ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
       created_at: item.created_at ?? null, url: item.url ?? null,
       replies_count: Number(item.replies_count ?? 0), favourites_count: Number(item.favourites_count ?? 0),
       reblogs_count: Number(item.reblogs_count ?? 0)
     }))});
-    return json({ notifications: result.map((item: any) => ({
+    return json(req, { notifications: result.map((item: any) => ({
       id: String(item.id), type: String(item.type ?? "unknown"), created_at: item.created_at ?? null,
       account: { acct: String(item.account?.acct ?? ""), display_name: String(item.account?.display_name || item.account?.username || "") },
       status: item.status ? {
@@ -305,16 +330,16 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "disconnect") {
     const accountId = typeof body.account_id === "string" ? body.account_id : "";
-    if (!accountId) return json({ error: "account_id_required" }, 400);
+    if (!accountId) return json(req, { error: "account_id_required" }, 400);
     const { data: account } = await admin.from("social_accounts")
       .select("id, external_account_id")
       .eq("id", accountId).eq("user_id", user.id).eq("provider", "mastodon").maybeSingle();
-    if (!account) return json({ error: "account_not_found" }, 404);
+    if (!account) return json(req, { error: "account_not_found" }, 404);
 
     const { data: credential } = await admin.from("mastodon_credentials")
       .select("instance_url, access_token").eq("social_account_id", accountId).maybeSingle();
     if (credential) {
-      await fetch(`${credential.instance_url}/oauth/revoke`, {
+      await instanceFetch(credential.instance_url, "/oauth/revoke", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ client_id: CLIENT_ID ?? "", client_secret: CLIENT_SECRET ?? "", token: credential.access_token }),
@@ -323,8 +348,8 @@ Deno.serve(async (req: Request) => {
     await admin.from("mastodon_credentials").delete().eq("social_account_id", accountId);
     await admin.from("social_accounts").update({ connection_status: "disconnected" })
       .eq("id", accountId).eq("user_id", user.id);
-    return json({ success: true });
+    return json(req, { success: true });
   }
 
-  return json({ error: "unknown_action" }, 400);
+  return json(req, { error: "unknown_action" }, 400);
 });
