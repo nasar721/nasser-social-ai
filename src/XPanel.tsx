@@ -86,9 +86,18 @@ export default function XPanel({ user }: { user: User | null }) {
     if (!confirmed) { publishGuard.current = false; return; }
     setBusy(true);
     setStatus('جارٍ إرسال المنشور إلى X...');
-    const { data, error } = await supabase.functions.invoke('x-oauth', {
-      body: { action: 'publish', account_id: active.id, text },
-    });
+    let data: any;
+    let error: any;
+    try {
+      ({ data, error } = await supabase.functions.invoke('x-oauth', {
+        body: { action: 'publish', account_id: active.id, text },
+      }));
+    } catch {
+      setBusy(false);
+      publishGuard.current = false;
+      setStatus('انقطع الاتصال قبل وصول نتيجة النشر. تحقّق من حسابك ومنشوراتك على X قبل إعادة المحاولة لتجنب التكرار.');
+      return;
+    }
     setBusy(false);
     publishGuard.current = false;
     if (error || !data?.success) {
