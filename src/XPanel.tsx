@@ -53,9 +53,12 @@ export default function XPanel({ user }: { user: User | null }) {
     setBusy(false);
     if (error || !data?.authorization_url) {
       const code = data?.error;
+      const missing = Array.isArray(data?.missing) ? data.missing.join('، ') : '';
       setStatus(code === 'x_oauth_not_configured'
-        ? 'يلزم إعداد X_CLIENT_ID وX_CLIENT_SECRET في أسرار Supabase أولًا.'
-        : 'تعذر بدء التفويض. تحقق من إعداد تطبيق X وعنوان الرجوع.');
+        ? `إعداد X غير مكتمل في Supabase: ${missing || 'تحقق من X_CLIENT_ID وX_CLIENT_SECRET'}.`
+        : code === 'server_not_configured'
+          ? 'إعداد خادم Supabase غير مكتمل. يلزم فحص إعداد الخدمة.'
+          : 'تعذر بدء التفويض. أعد المحاولة بعد تحديث الصفحة، وإذا تكرر الخطأ أرسل نص رسالة الخطأ الظاهر دون أي مفاتيح.');
       return;
     }
     window.location.assign(data.authorization_url);
