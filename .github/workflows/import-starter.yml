@@ -1,136 +1,37 @@
-name: Import starter source and verify build
+name: Verify application
 
 on:
   push:
     branches: [main]
-    paths:
-      - "Nasser-Social-AI-starter.zip"
-      - ".github/workflows/import-starter.yml"
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: import-starter-main
-  cancel-in-progress: false
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  import-and-build:
+  build:
+    name: Type-check and production build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: main
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
-      - name: Extract and locate project
-        id: project
-        shell: bash
-        run: |
-          set -euo pipefail
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
 
-          archive="$GITHUB_WORKSPACE/Nasser-Social-AI-starter.zip"
-          staging="$RUNNER_TEMP/nasser-import"
-          if [[ ! -f "$archive" ]]; then
-            echo "::error::Nasser-Social-AI-starter.zip is missing from the repository root."
-            exit 1
-          fi
-
-          rm -rf "$staging"
-          mkdir -p "$staging"
-          unzip -q "$archive" -d "$staging"
-
-          # Locate the shallowest package.json so the archive may contain an
-          # enclosing folder without relying on that folder's name.
-          project_dir="$(python3 - "$staging" <<'PY'
-          import os
-          import sys
-
-          root = sys.argv[1]
-          candidates = []
-          for current, dirs, files in os.walk(root):
-              dirs[:] = [d for d in dirs if d not in {"node_modules", ".git", "dist", "build"}]
-              if "package.json" in files:
-                  rel = os.path.relpath(current, root)
-                  depth = 0 if rel == "." else rel.count(os.sep) + 1
-                  candidates.append((depth, current))
-
-          if not candidates:
-              print("No package.json found in the ZIP archive.", file=sys.stderr)
-              sys.exit(1)
-
-          shallowest = min(depth for depth, _ in candidates)
-          matches = [path for depth, path in candidates if depth == shallowest]
-          if len(matches) != 1:
-              print("Multiple equally shallow package.json files found; cannot determine the app root:", file=sys.stderr)
-              for path in matches:
-                  print(path, file=sys.stderr)
-              sys.exit(1)
-
-          print(matches[0])
-          PY
-          )"
-
-          if [[ ! -f "$project_dir/package.json" ]]; then
-            echo "::error::Could not identify the project root in the ZIP archive."
-            exit 1
-          fi
-
-          node -e 'const p=require(process.argv[1]); if (!p.scripts || !p.scripts.build) { console.error("package.json must define a build script"); process.exit(1) }' "$project_dir/package.json"
-          echo "dir=$project_dir" >> "$GITHUB_OUTPUT"
-          echo "Found project root: $project_dir"
-
-      - name: Install dependencies and verify production build
-        shell: bash
-        run: |
-          set -euo pipefail
-          project_dir="${{ steps.project.outputs.dir }}"
-          cd "$project_dir"
-
-          if [[ -f package-lock.json ]]; then
-            npm ci --no-audit --no-fund
-          else
-            npm install --no-audit --no-fund
-          fi
-          npm run build
-
-      - name: Import built source into repository
-        shell: bash
-        run: |
-          set -euo pipefail
-          project_dir="${{ steps.project.outputs.dir }}"
-
-          # Keep this workflow and Git metadata intact; do not commit generated
-          # dependencies, build output, or local environment files.
-          rsync -a \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='node_modules/' \
-            --exclude='dist/' \
-            --exclude='build/' \
-            --exclude='.env' \
-            --exclude='.env.local' \
-            --exclude='.env.*.local' \
-            "$project_dir/" "$GITHUB_WORKSPACE/"
-          rm -f "$GITHUB_WORKSPACE/Nasser-Social-AI-starter.zip"
-
-      - name: Commit imported source
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "feat: import NASSER SOCIAL AI starter source"
-            git push origin HEAD:main
-          else
-            echo "No source changes to commit."
-          fi
+      - name: Verify TypeScript and Vite production build
+        run: npm run build
