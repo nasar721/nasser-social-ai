@@ -426,10 +426,17 @@ Deno.serve(async (req: Request) => {
     if (!scopes.includes("tweet.write") || !scopes.includes("offline.access")) {
       return json({ error: "required_scopes_missing" }, 403);
     }
+    const { data: previousSetting } = await admin.from("x_adkar_automation_settings")
+      .select("last_scheduled_date").eq("social_account_id", accountId).eq("user_id", user.id).maybeSingle();
+    const localNow = adenDateParts();
+    const lastScheduledDate = localNow.time >= scheduleTime
+      ? localNow.date
+      : previousSetting?.last_scheduled_date ?? null;
     const { error } = await admin.from("x_adkar_automation_settings").upsert({
       social_account_id: accountId, user_id: user.id, enabled: true,
       consent_at: new Date().toISOString(), schedule_time: scheduleTime,
-      timezone: "Asia/Aden", paused_reason: null, updated_at: new Date().toISOString(),
+      timezone: "Asia/Aden", last_scheduled_date: lastScheduledDate,
+      paused_reason: null, updated_at: new Date().toISOString(),
     }, { onConflict: "social_account_id" });
     if (error) return json({ error: "automation_enable_failed" }, 500);
     return json({ success: true, enabled: true, schedule_time: scheduleTime, timezone: "Asia/Aden" });
