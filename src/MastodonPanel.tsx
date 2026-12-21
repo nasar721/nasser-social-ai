@@ -2,6 +2,20 @@ import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
+type MastodonFunctionError = { context?: { json?: () => Promise<any> } };
+
+async function functionErrorCode(error: unknown, data: any): Promise<string> {
+  if (typeof data?.error === 'string') return data.error;
+  try {
+    const context = (error as MastodonFunctionError | null)?.context;
+    if (context && typeof context.json === 'function') {
+      const detail = await context.json();
+      if (typeof detail?.error === 'string') return detail.error;
+    }
+  } catch { /* The function gateway may return a non-JSON response. */ }
+  return '';
+}
+
 type Account = {
   id: string;
   display_name: string;
@@ -71,8 +85,9 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       body: { action: kind, account_id: activeAccount.id },
     });
     setBusy(false);
-    if (error || data?.error) {
-      if (kind === 'notifications' && data?.error === 'notification_scope_missing') {
+    const errorCode = await functionErrorCode(error, data);
+    if (error || errorCode) {
+      if (kind === 'notifications' && errorCode === 'notification_scope_missing') {
         setNotificationsScopeMissing(true);
         setActivityStatus('تم اكتشاف أن إذن قراءة الإشعارات غير ممنوح. جدّد صلاحيات Mastodon لتفعيله.');
         return;
@@ -101,13 +116,14 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       }),
     ]);
     setBusy(false);
+    const notificationsErrorCode = await functionErrorCode(notificationsResult.error, notificationsResult.data);
     const statusesOk = !statusesResult.error && !statusesResult.data?.error;
-    const notificationsOk = !notificationsResult.error && !notificationsResult.data?.error;
+    const notificationsOk = !notificationsResult.error && !notificationsErrorCode;
     if (statusesOk) setPosts(Array.isArray(statusesResult.data?.statuses) ? statusesResult.data.statuses : []);
     if (notificationsOk) {
       setNotifications(Array.isArray(notificationsResult.data?.notifications) ? notificationsResult.data.notifications : []);
       setNotificationsScopeMissing(false);
-    } else if (notificationsResult.data?.error === 'notification_scope_missing') {
+    } else if (notificationsErrorCode === 'notification_scope_missing') {
       setNotificationsScopeMissing(true);
     }
     if (!statusesOk && !notificationsOk) {
