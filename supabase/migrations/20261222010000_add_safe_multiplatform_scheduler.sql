@@ -63,7 +63,7 @@ select cron.schedule(
         'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'social_scheduler_cron_secret')
       ),
       body := '{"action":"run_due"}'::jsonb,
-      timeout_milliseconds := 25000
+      timeout_milliseconds := 45000
     );
   $job$
 )
