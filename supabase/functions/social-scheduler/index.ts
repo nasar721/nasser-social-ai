@@ -285,6 +285,8 @@ Deno.serve(async (req: Request) => {
     if (account.provider === "meta" && account.account_kind !== "page") {
       return json(req, { error: "meta_page_required" }, 400);
     }
+    if (account.provider === "x" && Array.from(content).length > 280) return json(req, { error: "x_character_limit" }, 400);
+    if (account.provider === "mastodon" && Array.from(content).length > 5000) return json(req, { error: "mastodon_character_limit" }, 400);
     const { count: queuedCount, error: countError } = await admin.from("scheduled_social_posts")
       .select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", "queued");
     if (countError) return json(req, { error: "schedule_capacity_check_failed" }, 500);
