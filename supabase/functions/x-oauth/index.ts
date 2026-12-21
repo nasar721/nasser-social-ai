@@ -134,7 +134,14 @@ async function getCredential(accountId: string, userId: string) {
       updated_at: new Date().toISOString(),
     }).eq("social_account_id", accountId).eq("user_id", userId);
     if (updateError) return { error: "credential_refresh_failed" as const };
-    return { account, credential: { ...credential, access_token: refreshed.access_token } };
+    if (typeof refreshed.access_token !== "string" || !refreshed.access_token) return { error: "credential_refresh_failed" as const };
+    return { account, credential: {
+      ...credential,
+      access_token: refreshed.access_token,
+      refresh_token: refreshed.refresh_token ?? credential.refresh_token,
+      token_expires_at: refreshed.expires_in ? new Date(Date.now() + Number(refreshed.expires_in) * 1000).toISOString() : null,
+      scopes: typeof refreshed.scope === "string" ? refreshed.scope.split(" ") : credential.scopes,
+    } };
   }
   return { account, credential };
 }
