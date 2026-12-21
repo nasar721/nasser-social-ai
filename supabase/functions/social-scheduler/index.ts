@@ -14,7 +14,10 @@ const X_CLIENT_ID = Deno.env.get("X_CLIENT_ID");
 const X_CLIENT_SECRET = Deno.env.get("X_CLIENT_SECRET");
 const META_GRAPH_VERSION = Deno.env.get("META_GRAPH_API_VERSION") ?? "v27.0";
 const ALLOWED_MASTODON_HOSTS = new Set((Deno.env.get("MASTODON_ALLOWED_INSTANCES") ?? "mastodon.social").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean));
-const APP_ORIGIN = "https://nasser-social-ai.vercel.app";
+const ALLOWED_APP_ORIGINS = new Set([
+  "https://nasser-social-ai.vercel.app",
+  "https://nasser-social-ai-git-feat-safe-multiplatform-scheduler-nasar721.vercel.app",
+]);
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", {
   auth: { persistSession: false, autoRefreshToken: false },
 });
@@ -24,7 +27,7 @@ function json(req: Request, body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...(origin === APP_ORIGIN ? { "Access-Control-Allow-Origin": APP_ORIGIN } : {}),
+      ...(ALLOWED_APP_ORIGINS.has(origin) ? { "Access-Control-Allow-Origin": origin } : {}),
       "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Vary": "Origin",
@@ -271,7 +274,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json(req, { error: "method_not_allowed" }, 405);
   if (!SUPABASE_URL || !SERVICE_KEY) return json(req, { error: "server_not_configured" }, 503);
   const origin = req.headers.get("Origin") ?? "";
-  if (origin && origin !== APP_ORIGIN) return json(req, { error: "origin_not_allowed" }, 403);
+  if (origin && !ALLOWED_APP_ORIGINS.has(origin)) return json(req, { error: "origin_not_allowed" }, 403);
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json(req, { error: "invalid_json" }, 400); }
