@@ -1,6 +1,19 @@
 -- Reconcile confirmed Adkar responses and expose a minimal, user-scoped report.
 -- This migration never retries a provider request or creates a social post.
 
+-- Add an explicit state for requests whose remote outcome cannot be proven.
+alter table private.adkar_publish_log
+  drop constraint if exists adkar_publish_log_status_check;
+alter table private.adkar_publish_log
+  add constraint adkar_publish_log_status_check
+  check (status = any (array['queued','published','failed','ambiguous']::text[]));
+
+alter table public.meta_adkar_publish_log
+  drop constraint if exists meta_adkar_publish_log_status_check;
+alter table public.meta_adkar_publish_log
+  add constraint meta_adkar_publish_log_status_check
+  check (status = any (array['publishing','published','failed','ambiguous']::text[]));
+
 update private.adkar_publish_log l
 set status = 'published',
     http_status = r.status_code,
