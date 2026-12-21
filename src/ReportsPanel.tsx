@@ -85,6 +85,19 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     shares: a.shares + (Number(p.metrics?.shares) || 0),
   }), { likes: 0, comments: 0, shares: 0 }), [periodPosts]);
   const engagement = totals.likes + totals.comments + totals.shares;
+  const topPosts = useMemo(() => [...periodPosts].sort((a, b) =>
+    ((Number(b.metrics?.likes) || 0) + (Number(b.metrics?.comments) || 0) + (Number(b.metrics?.shares) || 0)) -
+    ((Number(a.metrics?.likes) || 0) + (Number(a.metrics?.comments) || 0) + (Number(a.metrics?.shares) || 0))
+  ).slice(0, 5), [periodPosts]);
+  const adkarRecent = useMemo(() => {
+    const items: { platform: string; row: AdkarRow }[] = [];
+    for (const row of adkar?.meta || []) items.push({ platform: "Meta Pages", row });
+    for (const row of adkar?.facebook || []) items.push({ platform: "Facebook", row });
+    for (const row of adkar?.x.recent || []) items.push({ platform: "X", row });
+    for (const row of adkar?.mastodon?.recent || []) items.push({ platform: "Mastodon", row });
+    return items.sort((a, b) => new Date(b.row.created_at || b.row.published_at || b.row.scheduled_at || 0).getTime() -
+      new Date(a.row.created_at || a.row.published_at || a.row.scheduled_at || 0).getTime()).slice(0, 10);
+  }, [adkar]);
   const pageCount = meta?.pages.filter(p => p.status === "ok").length ?? 0;
   const queueCounts = useMemo(() => queue.reduce((a, p) => {
     a[p.status] = (a[p.status] || 0) + 1; return a;
@@ -130,6 +143,18 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       {[["الإعجابات", totals.likes], ["التعليقات", totals.comments], ["المشاركات", totals.shares]].map(([name, value]) => <article className="stat" key={String(name)}><div className="stat-top">{name}</div><strong>{fmt(Number(value))}</strong></article>)}
     </div>{periodPosts.length === 0 && <p className="muted">لا توجد منشورات مؤرخة في الفترة المحددة؛ جرّب فترة أوسع أو استورد ملفًا.</p>}</div>
 
+    <div className="panel">
+      <h3>أفضل المنشورات حسب التفاعل</h3>
+      {topPosts.length ? <div className="post-list">{topPosts.map(post => {
+        const total = (Number(post.metrics?.likes) || 0) + (Number(post.metrics?.comments) || 0) + (Number(post.metrics?.shares) || 0);
+        return <article className="post-row" key={post.id}>
+          <b>{post.body.slice(0, 140)}{post.body.length > 140 ? "…" : ""}</b>
+          <small>{when(post.published_at)} · {fmt(total)} تفاعل · إعجابات {fmt(Number(post.metrics?.likes) || 0)} · تعليقات {fmt(Number(post.metrics?.comments) || 0)} · مشاركات {fmt(Number(post.metrics?.shares) || 0)}</small>
+          {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer">فتح المنشور</a>}
+        </article>;
+      })}</div> : <p className="muted">لا توجد منشورات كافية لترتيبها في هذه الفترة.</p>}
+    </div>
+
     <div className="section-title subhead"><div><h2>تحليلات Meta الرسمية</h2><p>إحصاءات الصفحات المتصلة من واجهة Meta، منفصلة عن الملفات المستوردة.</p></div><span className="tag">مصدر رسمي</span></div>
     {metaError ? <div className="notice"><ShieldCheck size={18}/><div><b>البيانات الرسمية غير متاحة</b><span>{metaError}</span></div></div> : meta ? <>
       <div className="stats">
@@ -157,6 +182,16 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       <article className="stat"><div className="stat-top">Facebook</div><strong>{fmt(adkar.facebook.filter(x => x.status === "published").length)} منشور</strong><small>فشل: {fmt(adkar.facebook.filter(x => x.status === "failed").length)} · غير مؤكد: {fmt(adkar.facebook.filter(x => x.status === "ambiguous").length)}</small></article>
       <article className="stat"><div className="stat-top">Meta Pages</div><strong>{fmt(adkar.meta.filter(x => x.status === "published").length)} منشور</strong><small>جارٍ: {fmt(adkar.meta.filter(x => x.status === "publishing").length)} · غير مؤكد: {fmt(adkar.meta.filter(x => x.status === "ambiguous").length)}</small></article>
     </div> : <p className="muted">جارٍ تحميل تقارير الأذكار...</p>}
+    {adkarRecent.length > 0 && <div className="panel">
+      <h3>آخر عمليات الأذكار</h3>
+      <div className="post-list">{adkarRecent.map((item, index) => <article className="post-row" key={item.platform + "-" + index}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+          <b>{item.platform}</b><span className="status">{labels[item.row.status] || item.row.status}</span>
+        </div>
+        <small>{when(item.row.published_at || item.row.created_at || item.row.scheduled_at)}{item.row.http_status ? " · HTTP " + item.row.http_status : ""}{item.row.error_code ? " · " + item.row.error_code : ""}</small>
+        {item.row.permalink && <a href={item.row.permalink} target="_blank" rel="noreferrer">فتح المنشور المؤكد</a>}
+      </article>)}</div>
+    </div>}
     <div className="notice"><ShieldCheck size={18}/><div><b>مصادر البيانات وحدود الدقة</b><span>بيانات الاستيراد محلية وقد تكون ناقصة. تحليلات Meta رسمية للصفحات المتصلة فقط. حالة النشر لا تُعد مؤكدة إلا عند وجود سجل استجابة ناجح ومعرّف منشور؛ النتائج غير المؤكدة تحتاج مراجعة ولا يعاد إرسالها تلقائيًا.</span></div></div>
   </section>;
 }
