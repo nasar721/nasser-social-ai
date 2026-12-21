@@ -1,0 +1,216 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const secretMap = Deno.env.get("SUPABASE_SECRET_KEYS");
+const SERVICE_KEY = secretMap ? JSON.parse(secretMap)["default"] : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+const CLIENT_ID = Deno.env.get("X_CLIENT_ID");
+const CLIENT_SECRET = Deno.env.get("X_CLIENT_SECRET");
+const REDIRECT_URI = Deno.env.get("X_REDIRECT_URI") ?? `${SUPABASE_URL}/functions/v1/x-oauth/callback`;
+const SCOPES = "tweet.read tweet.write users.read offline.access";
+const APP_URL = "https://nasser-social-ai.vercel.app";
+
+const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", { auth: { persistSession: false, autoRefreshToken: false } });
+const corsHeaders = {
+  "Access-Control-Allow-Origin": APP_URL,
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
+};
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" } });
+}
+function html(message: string, status = 200) {
+  const safe = message.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nasser Social AI</title><body style="font-family:system-ui;max-width:620px;margin:12vh auto;padding:24px;line-height:1.8"><h2>Nasser Social AI</h2><p>${safe}</p><p><a href="${APP_URL}">العودة إلى التطبيق</a></p></body></html>`, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+}
+async function digest(value: string) {
+  const bytes = new TextEncoder().encode(value);
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return new Uint8Array(hash);
+}
+function base64url(bytes: Uint8Array) {
+  let binary = "";
+  bytes.forEach(byte => binary += String.fromCharCode(byte));
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+async function sha256Hex(value: string) {
+  return [...await digest(value)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function requireUser(req: Request) {
+  const header = req.headers.get("Authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) return null;
+  const { data, error } = await admin.auth.getUser(token);
+  return error || !data.user ? null : data.user;
+}
+function basicAuth() {
+  return "Basic " + btoa(`${CLIENT_ID}:${CLIENT_SECRET}`);
+}
+async function tokenRequest(params: URLSearchParams) {
+  return await fetch("https://api.x.com/2/oauth2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: basicAuth() },
+    body: params,
+  });
+}
+async function callback(req: Request) {
+  const url = new URL(req.url);
+  if (url.searchParams.get("error")) return html("تم إلغاء تفويض X أو رفضه.");
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (!code || !state || !CLIENT_ID || !CLIENT_SECRET || !SERVICE_KEY) return html("تعذر إكمال الربط: إعدادات OAuth غير مكتملة أو أن التفويض غير صالح.", 400);
+
+  const stateHash = await sha256Hex(state);
+  const { data: row, error } = await admin.from("x_oauth_states").select("user_id,code_verifier,expires_at").eq("state_hash", stateHash).maybeSingle();
+  if (error || !row) return html("انتهت صلاحية جلسة الربط أو سبق استخدامها. ابدأ الربط من التطبيق مجددًا.", 400);
+  await admin.from("x_oauth_states").delete().eq("state_hash", stateHash);
+  if (new Date(row.expires_at).getTime() < Date.now()) return html("انتهت صلاحية جلسة الربط. ابدأ الربط من التطبيق مجددًا.", 400);
+
+  const tokenResponse = await tokenRequest(new URLSearchParams({
+    grant_type: "authorization_code", code, redirect_uri: REDIRECT_URI,
+    code_verifier: row.code_verifier, client_id: CLIENT_ID,
+  }));
+  if (!tokenResponse.ok) return html("رفضت X إتمام التفويض. تحقق من عنوان الرجوع ونوع تطبيق OAuth 2.0 ثم أعد المحاولة.", 400);
+  const tokenData = await tokenResponse.json();
+  if (typeof tokenData.access_token !== "string" || !tokenData.access_token) return html("لم تُرجع X رمز وصول صالحًا.", 502);
+  const granted = typeof tokenData.scope === "string" ? tokenData.scope.split(" ") : [];
+  if (!["tweet.read", "tweet.write", "users.read"].every(scope => granted.includes(scope))) return html("لم تُمنح جميع صلاحيات النشر المطلوبة. أعد التفويض بالصلاحيات المطلوبة.", 403);
+
+  const profileResponse = await fetch("https://api.x.com/2/users/me?user.fields=profile_image_url,description", {
+    headers: { Authorization: `Bearer ${tokenData.access_token}` },
+  });
+  if (!profileResponse.ok) return html("تم التفويض لكن تعذر التحقق من هوية حساب X.", 502);
+  const profileData = await profileResponse.json();
+  const profile = profileData?.data;
+  if (!profile?.id) return html("لم تُرجع X بيانات حساب صالحة.", 502);
+
+  const userId = row.user_id as string;
+  const externalId = String(profile.id);
+  const displayName = String(profile.name || profile.username || "X");
+  const { data: existing } = await admin.from("social_accounts").select("id")
+    .eq("user_id", userId).eq("provider", "x").eq("external_account_id", externalId).maybeSingle();
+  let accountId = existing?.id as string | undefined;
+  if (accountId) {
+    const { error: updateError } = await admin.from("social_accounts").update({
+      display_name: displayName, connection_status: "connected", connected_at: new Date().toISOString(),
+    }).eq("id", accountId).eq("user_id", userId);
+    if (updateError) return html("تعذر حفظ حالة الحساب في قاعدة البيانات.", 500);
+  } else {
+    const { data, error: insertError } = await admin.from("social_accounts").insert({
+      user_id: userId, provider: "x", external_account_id: externalId, display_name: displayName,
+      account_kind: "personal", connection_status: "connected", connected_at: new Date().toISOString(),
+    }).select("id").single();
+    if (insertError || !data) return html("تعذر إنشاء سجل الحساب في قاعدة البيانات.", 500);
+    accountId = data.id;
+  }
+  const { error: credentialError } = await admin.from("x_credentials").upsert({
+    social_account_id: accountId, user_id: userId, access_token: tokenData.access_token,
+    refresh_token: tokenData.refresh_token ?? null,
+    token_expires_at: tokenData.expires_in ? new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString() : null,
+    scopes: granted, updated_at: new Date().toISOString(),
+  });
+  if (credentialError) return html("تم التحقق من حساب X لكن تعذر حفظ بيانات الاتصال الآمنة.", 500);
+  return html(`تم ربط حساب X بنجاح: @${String(profile.username || "account")}.`);
+}
+
+async function getCredential(accountId: string, userId: string) {
+  const { data: account } = await admin.from("social_accounts").select("id,external_account_id,display_name")
+    .eq("id", accountId).eq("user_id", userId).eq("provider", "x").eq("connection_status", "connected").maybeSingle();
+  if (!account) return { error: "account_not_found" as const };
+  const { data: credential, error } = await admin.from("x_credentials").select("*")
+    .eq("social_account_id", accountId).eq("user_id", userId).maybeSingle();
+  if (error || !credential) return { error: "credentials_not_found" as const };
+  if (credential.token_expires_at && new Date(credential.token_expires_at).getTime() < Date.now() + 60_000) {
+    if (!credential.refresh_token || !CLIENT_ID || !CLIENT_SECRET) return { error: "token_expired" as const };
+    const response = await tokenRequest(new URLSearchParams({ grant_type: "refresh_token", refresh_token: credential.refresh_token, client_id: CLIENT_ID }));
+    if (!response.ok) return { error: "token_expired" as const };
+    const refreshed = await response.json();
+    const { error: updateError } = await admin.from("x_credentials").update({
+      access_token: refreshed.access_token,
+      refresh_token: refreshed.refresh_token ?? credential.refresh_token,
+      token_expires_at: refreshed.expires_in ? new Date(Date.now() + Number(refreshed.expires_in) * 1000).toISOString() : null,
+      scopes: typeof refreshed.scope === "string" ? refreshed.scope.split(" ") : credential.scopes,
+      updated_at: new Date().toISOString(),
+    }).eq("social_account_id", accountId).eq("user_id", userId);
+    if (updateError) return { error: "credential_refresh_failed" as const };
+    return { account, credential: { ...credential, access_token: refreshed.access_token } };
+  }
+  return { account, credential };
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const url = new URL(req.url);
+  if (url.pathname.endsWith("/callback") && req.method === "GET") return await callback(req);
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!SERVICE_KEY) return json({ error: "server_not_configured" }, 503);
+  const user = await requireUser(req);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  let body: Record<string, unknown>;
+  try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
+
+  if (body.action === "start") {
+    if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: "x_oauth_not_configured" }, 503);
+    const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
+    const challenge = base64url(await digest(verifier));
+    const { error } = await admin.from("x_oauth_states").insert({
+      state_hash: await sha256Hex(state), user_id: user.id, code_verifier: verifier,
+      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    });
+    if (error) return json({ error: "could_not_create_oauth_state" }, 500);
+    const authorize = new URL("https://x.com/i/oauth2/authorize");
+    authorize.search = new URLSearchParams({
+      response_type: "code", client_id: CLIENT_ID, redirect_uri: REDIRECT_URI,
+      scope: SCOPES, state, code_challenge: challenge, code_challenge_method: "S256",
+    }).toString();
+    return json({ authorization_url: authorize.toString() });
+  }
+
+  if (body.action === "status") {
+    const { data, error } = await admin.from("social_accounts")
+      .select("id,display_name,external_account_id,connection_status,connected_at")
+      .eq("user_id", user.id).eq("provider", "x");
+    if (error) return json({ error: "status_unavailable" }, 500);
+    return json({ accounts: data ?? [] });
+  }
+
+  if (body.action === "disconnect") {
+    const accountId = typeof body.account_id === "string" ? body.account_id : "";
+    if (!accountId) return json({ error: "account_id_required" }, 400);
+    const { data: account } = await admin.from("social_accounts").select("id")
+      .eq("id", accountId).eq("user_id", user.id).eq("provider", "x").maybeSingle();
+    if (!account) return json({ error: "account_not_found" }, 404);
+    await admin.from("x_credentials").delete().eq("social_account_id", accountId).eq("user_id", user.id);
+    const { error } = await admin.from("social_accounts").update({ connection_status: "disconnected" })
+      .eq("id", accountId).eq("user_id", user.id);
+    if (error) return json({ error: "disconnect_failed" }, 500);
+    return json({ success: true });
+  }
+
+  if (body.action === "publish") {
+    const accountId = typeof body.account_id === "string" ? body.account_id : "";
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!accountId || !text || text.length > 4000) return json({ error: "invalid_post_text" }, 400);
+    const result = await getCredential(accountId, user.id);
+    if (result.error) return json({ error: result.error }, 401);
+    const response = await fetch("https://api.x.com/2/tweets", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${result.credential.access_token}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body: JSON.stringify({ text }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.data?.id) {
+      return json({ error: response.status === 401 ? "token_expired" : "x_publish_failed", status: response.status }, response.status === 429 ? 429 : 502);
+    }
+    const postId = String(data.data.id);
+    return json({ success: true, post_id: postId, url: `https://x.com/i/web/status/${postId}` });
+  }
+
+  return json({ error: "unknown_action" }, 400);
+});
