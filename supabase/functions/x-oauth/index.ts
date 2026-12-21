@@ -59,7 +59,7 @@ async function callback(req: Request) {
   if (url.searchParams.get("error")) return html("تم إلغاء تفويض X أو رفضه.");
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
-  if (!code || !state || !CLIENT_ID || !CLIENT_SECRET || !SERVICE_KEY) return html("تعذر إكمال الربط: إعدادات OAuth غير مكتملة أو أن التفويض غير صالح.", 400);
+  if (!code || !state || !CLIENT_ID || !CLIENT_SECRET || !SERVICE_KEY) { console.error("x-oauth callback: incomplete configuration or callback parameters", { hasCode: !!code, hasState: !!state, hasClientId: !!CLIENT_ID, hasClientSecret: !!CLIENT_SECRET, hasServiceKey: !!SERVICE_KEY }); return html("تعذر إكمال الربط: إعدادات OAuth غير مكتملة أو أن التفويض غير صالح.", 400); }
 
   const stateHash = await sha256Hex(state);
   const { data: row, error } = await admin.from("x_oauth_states").select("user_id,code_verifier,expires_at").eq("state_hash", stateHash).maybeSingle();
@@ -144,14 +144,15 @@ Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   if (url.pathname.endsWith("/callback") && req.method === "GET") return await callback(req);
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  if (!SERVICE_KEY) return json({ error: "server_not_configured" }, 503);
+  if (!SERVICE_KEY) { console.error("x-oauth: missing Supabase server credential"); return json({ error: "server_not_configured", missing: ["SUPABASE_SERVICE_ROLE_KEY"] }, 503); }
   const user = await requireUser(req);
   if (!user) return json({ error: "unauthorized" }, 401);
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
 
   if (body.action === "start") {
-    if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: "x_oauth_not_configured" }, 503);
+    const missing = [!CLIENT_ID && "X_CLIENT_ID", !CLIENT_SECRET && "X_CLIENT_SECRET"].filter(Boolean);
+    if (missing.length) { console.error("x-oauth: OAuth configuration incomplete", { missing }); return json({ error: "x_oauth_not_configured", missing }, 503); }
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
     const challenge = base64url(await digest(verifier));
