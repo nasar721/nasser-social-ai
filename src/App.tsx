@@ -149,8 +149,9 @@ function AssistantDock({user}:{user:User|null}) {
  const [input,setInput]=useState('');
  const [busy,setBusy]=useState(false);
  const [notice,setNotice]=useState('');
- const [messages,setMessages]=useState<AssistantMessage[]>([{role:'assistant',content:'مرحبًا! أنا مساعد Nasser المحلي. أساعدك بقوالب المحتوى والأفكار والخطط والمراجعة الأساسية، دون مفتاح API أو إرسال نصوصك إلى خدمة خارجية.'}]);
+ const [messages,setMessages]=useState<AssistantMessage[]>(()=>readStored<AssistantMessage[]>('nsa_assistant_messages',[{role:'assistant',content:'مرحبًا! أنا مساعد Nasser المحلي. أساعدك بقوالب المحتوى والأفكار والخطط والمراجعة الأساسية، دون مفتاح API أو إرسال نصوصك إلى خدمة خارجية.'}]));
  const endRef=useRef<HTMLDivElement|null>(null);
+ useEffect(()=>{try{localStorage.setItem('nsa_assistant_messages',JSON.stringify(messages.slice(-81)));}catch{}},[messages]);
  useEffect(()=>{if(open)endRef.current?.scrollIntoView({behavior:'smooth',block:'end'});},[messages,busy,open]);
  function sendMessage(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
@@ -166,7 +167,7 @@ function AssistantDock({user}:{user:User|null}) {
   {open&&<section className="assistant-window" role="dialog" aria-label="مساعد Nasser Social AI">
    <div className="assistant-head">
     <div className="assistant-identity"><span className="assistant-avatar"><Bot size={21}/></span><div><b>مساعد Nasser المحلي</b><small>{user?'مسجّل الدخول':'وضع محلي — دون تسجيل دخول'}</small></div></div>
-    <button className="assistant-close" type="button" aria-label="إغلاق المساعد" onClick={()=>setOpen(false)}><X size={18}/></button>
+    <div className="assistant-head-actions"><button className="assistant-close" type="button" aria-label="مسح سجل المحادثة" title="مسح سجل المحادثة" onClick={()=>{if(window.confirm('هل تريد مسح سجل المساعد المحفوظ على هذا الجهاز؟')){setMessages([{role:'assistant',content:'بدأنا محادثة جديدة. كيف أساعدك في إعداد المحتوى؟'}]);setNotice('تم مسح سجل المحادثة من هذا الجهاز.');}}}><Trash2 size={16}/></button><button className="assistant-close" type="button" aria-label="إغلاق المساعد" onClick={()=>setOpen(false)}><X size={18}/></button></div>
    </div>
    <div className="assistant-intro"><Sparkles size={15}/> يعمل محليًا دون مفتاح API — لا ينشر ولا يغيّر إعدادات حساباتك.</div>
    <div className="assistant-messages" aria-live="polite">
