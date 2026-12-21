@@ -3,3 +3,6 @@ verify_jwt = true
 
 [functions.facebook-adkar]
 verify_jwt = true
+
+[functions.x-oauth]
+verify_jwt = false

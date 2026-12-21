@@ -19,8 +19,24 @@ export default function XPanel({ user }: { user: User | null }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('سجّل الدخول إلى مساحة العمل لبدء ربط X.');
   const [lastPostUrl, setLastPostUrl] = useState('');
+  const [autoSettings, setAutoSettings] = useState<any>(null);
+  const [autoTime, setAutoTime] = useState('20:00');
+  const [autoBusy, setAutoBusy] = useState(false);
   const publishGuard = useRef(false);
   const active = accounts.find(account => account.connection_status === 'connected');
+
+  async function loadAutomation(accountId: string) {
+    const { data, error } = await supabase.functions.invoke('x-oauth', {
+      body: { action: 'automation_status', account_id: accountId },
+    });
+    if (error || data?.error) {
+      setAutoSettings(null);
+      return;
+    }
+    const settings = data?.automation ?? { enabled: false, schedule_time: '20:00:00', timezone: 'Asia/Aden' };
+    setAutoSettings({ ...settings, latest: data?.latest ?? null });
+    setAutoTime(String(settings.schedule_time ?? '20:00').slice(0, 5));
+  }
 
   async function refresh() {
     if (!user) {
@@ -37,6 +53,9 @@ export default function XPanel({ user }: { user: User | null }) {
     }
     const list = Array.isArray(data?.accounts) ? data.accounts as XAccount[] : [];
     setAccounts(list);
+    const connected = list.find(item => item.connection_status === 'connected');
+    if (connected) await loadAutomation(connected.id);
+    else setAutoSettings(null);
     setStatus(list.some(item => item.connection_status === 'connected')
       ? 'تم العثور على حساب X مرتبط.'
       : 'لا يوجد حساب X مرتبط حتى الآن.');
@@ -112,6 +131,43 @@ export default function XPanel({ user }: { user: User | null }) {
     setStatus('أفادت X بنجاح إنشاء المنشور.');
   }
 
+
+  async function enableAutomation() {
+    if (!active || autoBusy) return;
+    const accepted = window.confirm(
+      `أوافق على تفعيل النشر التلقائي على حساب X المرتبط (${active.display_name}) فقط: منشور أذكار واحد يوميًا، بصياغة مختصرة مناسبة لـ X مع الحفاظ على نص الذكر كما هو، عند الساعة ${autoTime} بتوقيت عدن. سيتوقف تلقائيًا عند وجود خطأ أو نتيجة نشر غير مؤكدة. لا يشمل ذلك Facebook أو Mastodon أو الردود أو الإعجابات أو المتابعات.\n\nهل توافق صراحةً على هذا النشر التلقائي؟`
+    );
+    if (!accepted) return;
+    setAutoBusy(true);
+    const { data, error } = await supabase.functions.invoke('x-oauth', {
+      body: { action: 'automation_enable', account_id: active.id, schedule_time: autoTime },
+    });
+    setAutoBusy(false);
+    if (error || !data?.success) {
+      setStatus(data?.error === 'required_scopes_missing'
+        ? 'صلاحيات X المطلوبة غير مكتملة. أعد ربط الحساب بالصلاحيات الرسمية.'
+        : 'تعذر تفعيل النشر التلقائي. لم يتم تشغيله.');
+      return;
+    }
+    await loadAutomation(active.id);
+    setStatus('تم تسجيل موافقتك وتفعيل إعداد النشر اليومي الآمن على X.');
+  }
+
+  async function pauseAutomation() {
+    if (!active || autoBusy) return;
+    setAutoBusy(true);
+    const { data, error } = await supabase.functions.invoke('x-oauth', {
+      body: { action: 'automation_pause', account_id: active.id },
+    });
+    setAutoBusy(false);
+    if (error || !data?.success) {
+      setStatus('تعذر إيقاف النشر التلقائي. أعد المحاولة.');
+      return;
+    }
+    await loadAutomation(active.id);
+    setStatus('تم إيقاف النشر التلقائي على X.');
+  }
+
   async function disconnect(accountId: string) {
     if (!window.confirm('سيُحذف اتصال X المحفوظ من التطبيق. هل تريد المتابعة؟')) return;
     setBusy(true);
@@ -152,6 +208,24 @@ export default function XPanel({ user }: { user: User | null }) {
       <div className="x-compose-footer"><small>{Array.from(draft).length} حرفًا · الحد الإرشادي الشائع 280 حرفًا، وقد يختلف احتساب الروابط والرموز.</small><div className="settings-actions"><button className="outline" disabled={busy || !draft.trim()} onClick={saveDraft}>حفظ كمسودة</button><button className="primary" disabled={busy || !draft.trim()} onClick={() => void publish()}>مراجعة ثم نشر</button></div></div>
       {lastPostUrl && <p><a href={lastPostUrl} target="_blank" rel="noreferrer">فتح المنشور المنشور على X</a></p>}
     </div>}
-    <div className="x-safety-note"><b>النشر الآمن</b><span>لا يوجد نشر تلقائي أو جدولة فعالة في هذا التكامل. كل منشور يتطلب تأكيدًا منفصلًا. لا تُنفّذ قراءات أو تحليلات مدفوعة تلقائيًا.</span></div>
+    {active && <div className="panel x-auto-panel" style={{ marginTop: 18, padding: 16, border: '1px solid var(--border, #ddd)', borderRadius: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div><h4 style={{ margin: 0 }}>النشر التلقائي الآمن للأذكار</h4><small>حساب X هذا فقط · منشور واحد يوميًا · توقيت عدن</small></div>
+        <span className="status">{autoSettings?.enabled ? 'مفعّل' : 'متوقف'}</span>
+      </div>
+      <p style={{ margin: '10px 0' }}>يحافظ النظام على نص الذكر الأصلي، ويضيف عنوانًا قصيرًا فقط. لا ينشر ردودًا أو إعجابات أو متابعات، ولا يعيد المحاولة تلقائيًا إذا كانت نتيجة النشر غير مؤكدة.</p>
+      <div className="settings-actions" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>موعد النشر اليومي
+          <input type="time" value={autoTime} onChange={event => setAutoTime(event.target.value)} disabled={autoSettings?.enabled || autoBusy} />
+        </label>
+        {autoSettings?.enabled
+          ? <button className="outline danger" disabled={autoBusy} onClick={() => void pauseAutomation()}>{autoBusy ? 'جارٍ التنفيذ...' : 'إيقاف النشر التلقائي فورًا'}</button>
+          : <button className="primary" disabled={autoBusy || !active} onClick={() => void enableAutomation()}>{autoBusy ? 'جارٍ التفعيل...' : 'أوافق على تفعيل النشر اليومي'}</button>}
+      </div>
+      {autoSettings?.paused_reason && <small className="status">سبب الإيقاف السابق: {autoSettings.paused_reason}</small>}
+      {autoSettings?.latest && <small style={{ display: 'block', marginTop: 8 }}>آخر حالة: {autoSettings.latest.status === 'published' ? 'نُشر بنجاح' : autoSettings.latest.status === 'ambiguous' ? 'نتيجة غير مؤكدة — لن يُعاد الإرسال تلقائيًا' : autoSettings.latest.status === 'failed' ? 'تعثر النشر' : autoSettings.latest.status}</small>}
+      <small style={{ display: 'block', marginTop: 8 }}>بموافقتك الصريحة، تسمح للنظام بالنشر آليًا مرة واحدة يوميًا على هذا الحساب. يمكنك إيقافه من هنا في أي وقت. قد تفرض X رسوم API بحسب خطة التطبيق.</small>
+    </div>}
+    <div className="x-safety-note"><b>النشر الآمن</b><span>النشر اليدوي يبقى متاحًا. لا تُنفّذ قراءات أو تحليلات مدفوعة تلقائيًا. لا يتغير إعداد Facebook أو Mastodon عند تفعيل هذا الخيار.</span></div>
   </section>;
 }
