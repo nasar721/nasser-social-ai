@@ -75,7 +75,7 @@ async function callback(req: Request) {
   const tokenData = await tokenResponse.json();
   if (typeof tokenData.access_token !== "string" || !tokenData.access_token) return html("لم تُرجع X رمز وصول صالحًا.", 502);
   const granted = typeof tokenData.scope === "string" ? tokenData.scope.split(" ") : [];
-  if (!["tweet.read", "tweet.write", "users.read"].every(scope => granted.includes(scope))) return html("لم تُمنح جميع صلاحيات النشر المطلوبة. أعد التفويض بالصلاحيات المطلوبة.", 403);
+  if (!["tweet.read", "tweet.write", "users.read", "offline.access"].every(scope => granted.includes(scope))) return html("لم تُمنح جميع صلاحيات النشر المطلوبة. أعد التفويض بالصلاحيات المطلوبة.", 403);
 
   const profileResponse = await fetch("https://api.x.com/2/users/me?user.fields=profile_image_url,description", {
     headers: { Authorization: `Bearer ${tokenData.access_token}` },
