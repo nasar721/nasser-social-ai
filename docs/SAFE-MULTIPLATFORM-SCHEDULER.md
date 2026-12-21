@@ -9,7 +9,7 @@ This feature adds a server-side queue for user-approved posts to connected X, Ma
 - Meta publishing is limited to Pages with a create-content task; personal Facebook profiles are not supported.
 - Mastodon instances are restricted to `MASTODON_ALLOWED_INSTANCES` (defaults to `mastodon.social`), and scheduled visibility is limited to public or unlisted. The default is unlisted.
 - Queue records and credentials are service-role-only. Browser requests use the user's Supabase session.
-- Posts are processed one at a time. A timeout, server error, or uncertain result becomes `ambiguous`; the scheduler never blindly retries it.
+- Posts are processed one at a time. Credential/account preflight failures are marked `failed` before any publish request is sent. A network interruption, a 2xx response that cannot be verified, or a 5xx response becomes `ambiguous`; the scheduler never blindly retries it.
 - Failed and ambiguous posts require review. The user can cancel a queued post before it is claimed.
 - The queue is limited to 100 pending posts per user and schedules are limited to the next 30 days.
 - This worker does not publish comments, likes, follows, direct messages, or media.
