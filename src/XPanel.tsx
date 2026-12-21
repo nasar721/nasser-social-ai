@@ -6,6 +6,7 @@ type XAccount = {
   id: string;
   display_name: string;
   external_account_id: string;
+  profile_image_url: string | null;
   connection_status: string;
   connected_at: string | null;
 };
@@ -125,7 +126,12 @@ export default function XPanel({ user }: { user: User | null }) {
     </div>
     <p className="status x-status" aria-live="polite">{status}</p>
     {accounts.map(account => <div className="post-row x-account" key={account.id}>
-      <div><b>{account.display_name}</b><small dir="ltr">ID: {account.external_account_id}</small><small>{account.connection_status === 'connected' ? 'متصل' : 'غير متصل'}</small></div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+        {account.profile_image_url
+          ? <img src={account.profile_image_url} alt="صورة حساب X" referrerPolicy="no-referrer" loading="lazy" onError={event => { event.currentTarget.style.display = "none"; }} style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--border, #ddd)", flexShrink: 0 }} />
+          : <span aria-label="لا توجد صورة" style={{ width: 52, height: 52, borderRadius: "50%", display: "grid", placeItems: "center", background: "var(--surface, #eee)", fontWeight: 700, flexShrink: 0 }}>X</span>}
+        <div><b>{account.display_name}</b><small dir="ltr">ID: {account.external_account_id}</small><small>{account.connection_status === 'connected' ? 'متصل' : 'غير متصل'}</small></div>
+      </div>
       <button className="outline danger" disabled={busy} onClick={() => void disconnect(account.id)}>فصل الحساب</button>
     </div>)}
     {active && <div className="x-composer">
