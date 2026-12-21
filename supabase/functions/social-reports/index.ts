@@ -34,6 +34,8 @@ function respond(req: Request, body: unknown, status = 200) {
 }
 
 Deno.serve(async (req: Request) => {
+  const origin = req.headers.get("Origin");
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return respond(req, { error: "origin_not_allowed" }, 403);
   if (req.method === "OPTIONS") return respond(req, { ok: true });
   if (req.method !== "POST") return respond(req, { error: "method_not_allowed" }, 405);
   if (!SUPABASE_URL || !SERVICE_KEY) return respond(req, { error: "server_not_configured" }, 503);
