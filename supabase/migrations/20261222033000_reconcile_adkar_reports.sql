@@ -33,8 +33,8 @@ where l.status = 'publishing'
     select 1 from net._http_response r where r.id = l.request_id
   );
 
--- Keep future Meta runs from sending another Adkar while an earlier result
--- is unresolved. The operator must verify the Page before clearing ambiguity.
+-- Preserve the Meta queue's normal operation, but never retry the same
+-- ambiguous content: the existing content-hash check covers all log statuses.
 do $patch$
 declare
   v_definition text;
@@ -54,28 +54,20 @@ $old$;
       where r.id = public.meta_adkar_publish_log.request_id
     );
 $new$;
-  v_old_guard text := 'where social_account_id = any(v_targets) and status = ''publishing''';
-  v_new_guard text := 'where social_account_id = any(v_targets) and status in (''publishing'', ''ambiguous'')';
 begin
   select pg_get_functiondef('private.publish_meta_adkar_daily()'::regprocedure)
     into v_definition;
-
   if position(v_old_timeout in v_definition) = 0 then
     raise exception 'Expected Meta Adkar timeout block was not found; refusing to patch a changed function.';
   end if;
-  if position(v_old_guard in v_definition) = 0 then
-    raise exception 'Expected Meta Adkar pending guard was not found; refusing to patch a changed function.';
-  end if;
-
   v_definition := replace(v_definition, v_old_timeout, v_new_timeout);
-  v_definition := replace(v_definition, v_old_guard, v_new_guard);
-  v_definition := replace(v_definition, '''previous_request_pending''', '''previous_request_unresolved''');
   execute v_definition;
 end
 $patch$;
 
--- Expire old Mastodon requests without a recorded response into an explicit
--- ambiguous state. Never blindly retry a request whose remote outcome is unknown.
+-- Expire old Mastodon requests without a recorded response. Keep the
+-- automation available for different content, but exclude ambiguous content
+-- hashes so the exact same item is never blindly retried.
 do $mastodon_patch$
 declare
   v_definition text;
@@ -93,17 +85,38 @@ declare
 
   if exists (
     select 1 from private.adkar_publish_log
-    where status in ('queued', 'ambiguous')
+    where status = 'queued'
   ) then
-    return jsonb_build_object('ok', false, 'reason', 'previous_request_unresolved');
+    return jsonb_build_object('ok', false, 'reason', 'previous_request_pending');
   end if;$new$;
+  v_old_first_filter text := 'and l.status in (''queued'',''published'')';
+  v_new_first_filter text := 'and l.status in (''queued'',''published'',''ambiguous'')';
+  v_old_fallback text := $old$    where nullif(trim(item->>'content'), '') is not null
+      and md5(item->>'content') <> coalesce(
+        (select content_hash from private.adkar_publish_log
+         where status = 'published' order by published_at desc nulls last limit 1), ''
+      )$old$;
+  v_new_fallback text := $new$    where nullif(trim(item->>'content'), '') is not null
+      and md5(item->>'content') <> coalesce(
+        (select content_hash from private.adkar_publish_log
+         where status = 'published' order by published_at desc nulls last limit 1), ''
+      )
+      and not exists (
+        select 1 from private.adkar_publish_log l
+        where l.content_hash = md5(item->>'content')
+          and l.status = 'ambiguous'
+      )$new$;
 begin
   select pg_get_functiondef('private.publish_adkar()'::regprocedure)
     into v_definition;
-  if position(v_old_guard in v_definition) = 0 then
-    raise exception 'Expected Mastodon Adkar pending guard was not found; refusing to patch a changed function.';
+  if position(v_old_guard in v_definition) = 0
+     or position(v_old_first_filter in v_definition) = 0
+     or position(v_old_fallback in v_definition) = 0 then
+    raise exception 'Expected Mastodon Adkar safety fragments were not found; refusing to patch a changed function.';
   end if;
   v_definition := replace(v_definition, v_old_guard, v_new_guard);
+  v_definition := replace(v_definition, v_old_first_filter, v_new_first_filter);
+  v_definition := replace(v_definition, v_old_fallback, v_new_fallback);
   execute v_definition;
 end
 $mastodon_patch$;
