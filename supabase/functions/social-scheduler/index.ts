@@ -64,6 +64,7 @@ async function getXCredential(accountId: string, userId: string) {
         "Content-Type": "application/x-www-form-urlencoded",
         Authorization: "Basic " + btoa(X_CLIENT_ID + ":" + X_CLIENT_SECRET),
       },
+      redirect: "error",
       body: new URLSearchParams({
         grant_type: "refresh_token",
         refresh_token: credential.refresh_token,
@@ -107,6 +108,7 @@ async function publishQueued(row: any) {
     const response = await fetch("https://api.x.com/2/tweets", {
       method: "POST",
       headers: { Authorization: `Bearer ${credential.access_token}`, "Content-Type": "application/json" },
+      redirect: "error",
       body: JSON.stringify({ text: row.content }),
       signal: AbortSignal.timeout(20000),
     });
@@ -132,6 +134,7 @@ async function publishQueued(row: any) {
         Authorization: `Bearer ${credential.access_token}`,
         "Content-Type": "application/json",
       },
+      redirect: "error",
       body: JSON.stringify({ status: row.content, visibility: row.visibility }),
     });
     const payload = await response.json().catch(() => ({}));
@@ -148,7 +151,7 @@ async function publishQueued(row: any) {
   }
 
   if (row.provider === "meta") {
-    if (account.account_kind !== "page") throw new Error("meta_page_required");
+    if (account.account_kind !== "page" || !account.external_account_id) throw new Error("meta_page_required");
     const { data: credential, error } = await admin.from("meta_page_credentials")
       .select("page_access_token,tasks").eq("social_account_id", row.social_account_id)
       .eq("user_id", row.user_id).maybeSingle();
@@ -166,6 +169,7 @@ async function publishQueued(row: any) {
         Authorization: `Bearer ${credential.page_access_token}`,
         "Content-Type": "application/x-www-form-urlencoded",
       },
+      redirect: "error",
       body: new URLSearchParams({ message: row.content }),
       signal: AbortSignal.timeout(20000),
     });
@@ -181,6 +185,7 @@ async function publishQueued(row: any) {
       lookup.searchParams.set("fields", "permalink_url");
       const linkResponse = await fetch(lookup, {
         headers: { Authorization: `Bearer ${credential.page_access_token}` },
+        redirect: "error",
         signal: AbortSignal.timeout(10000),
       });
       const linkPayload = await linkResponse.json().catch(() => ({}));
