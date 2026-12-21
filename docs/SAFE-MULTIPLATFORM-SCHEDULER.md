@@ -32,6 +32,6 @@ The internal `run_due` action is not a user action. It requires the scheduler se
 2. Deploy `supabase/functions/social-scheduler/index.ts` as the `social-scheduler` Edge Function with JWT verification disabled at the gateway. The function itself authenticates all user actions using `auth.getUser`; only the cron action uses the independent Vault secret.
 3. Set `MASTODON_ALLOWED_INSTANCES` to the comma-separated hostnames allowed for Mastodon accounts. Keep it aligned with the allow-list used by `mastodon-oauth`.
 4. Confirm the cron job is active and inspect Edge Function logs before enabling the UI.
-5. Add the user-facing scheduling interface. Do not enable any account or publish a post as part of deployment.
+5. The user-facing scheduling panel is available in the Integrations section. Keep scheduling unavailable until the migration and function are deployed and verified. Do not enable any account or publish a post as part of deployment.
 
 The existing X daily Adkar automation is separate and remains governed by its own per-account opt-in and pause controls. This queue does not change that setting.
