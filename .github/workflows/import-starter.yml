@@ -25,6 +25,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+          cache: true
+
+      - name: Type-check scheduled publishing Edge Function
+        run: deno check supabase/functions/social-scheduler/index.ts
+
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
