@@ -1,0 +1,107 @@
+-- Reconcile confirmed Adkar responses and expose a minimal, user-scoped report.
+-- This migration never retries a provider request or creates a social post.
+
+update private.adkar_publish_log l
+set status = 'published',
+    http_status = r.status_code,
+    published_at = r.created
+from net._http_response r
+where l.request_id = r.id
+  and l.request_id = 76
+  and l.status = 'queued'
+  and r.status_code between 200 and 299
+  and nullif((r.content::jsonb)->>'id', '') is not null;
+
+update public.meta_adkar_publish_log l
+set status = 'ambiguous',
+    error_code = 'provider_response_missing'
+where l.status = 'publishing'
+  and l.created_at < now() - interval '30 minutes'
+  and not exists (
+    select 1 from net._http_response r where r.id = l.request_id
+  );
+
+-- Keep future Meta runs from sending another Adkar while an earlier result
+-- is unresolved. The operator must verify the Page before clearing ambiguity.
+do $patch$
+declare
+  v_definition text;
+  v_old_timeout text := $old$
+  update public.meta_adkar_publish_log
+  set status = 'failed', error_code = 'network_timeout'
+  where status = 'publishing'
+    and created_at < now() - interval '30 minutes';
+$old$;
+  v_new_timeout text := $new$
+  update public.meta_adkar_publish_log
+  set status = 'ambiguous', error_code = 'provider_response_missing'
+  where status = 'publishing'
+    and created_at < now() - interval '30 minutes'
+    and not exists (
+      select 1 from net._http_response r
+      where r.id = public.meta_adkar_publish_log.request_id
+    );
+$new$;
+  v_old_guard text := 'where social_account_id = any(v_targets) and status = ''publishing''';
+  v_new_guard text := 'where social_account_id = any(v_targets) and status in (''publishing'', ''ambiguous'')';
+begin
+  select pg_get_functiondef('private.publish_meta_adkar_daily()'::regprocedure)
+    into v_definition;
+
+  if position(v_old_timeout in v_definition) = 0 then
+    raise exception 'Expected Meta Adkar timeout block was not found; refusing to patch a changed function.';
+  end if;
+  if position(v_old_guard in v_definition) = 0 then
+    raise exception 'Expected Meta Adkar pending guard was not found; refusing to patch a changed function.';
+  end if;
+
+  v_definition := replace(v_definition, v_old_timeout, v_new_timeout);
+  v_definition := replace(v_definition, v_old_guard, v_new_guard);
+  v_definition := replace(v_definition, '''previous_request_pending''', '''previous_request_unresolved''');
+  execute v_definition;
+end
+$patch$;
+
+create or replace function public.get_mastodon_adkar_report(p_user_id uuid)
+returns jsonb
+language sql
+security definer
+set search_path = ''
+as $function$
+  with account as (
+    select s.enabled, s.timezone, s.interval_minutes
+    from private.adkar_settings s
+    join public.social_accounts a on a.id = s.social_account_id
+    where s.id = 1 and a.user_id = p_user_id
+    limit 1
+  ),
+  logs as (
+    select l.status, l.created_at, l.published_at, l.http_status
+    from private.adkar_publish_log l
+    cross join account
+  ),
+  counts as (
+    select coalesce(jsonb_object_agg(status, total), '{}'::jsonb) as value
+    from (select status, count(*) as total from logs group by status) grouped
+  ),
+  recent as (
+    select coalesce(
+      jsonb_agg(jsonb_build_object(
+        'status', status,
+        'created_at', created_at,
+        'published_at', published_at,
+        'http_status', http_status
+      ) order by created_at desc),
+      '[]'::jsonb
+    ) as value
+    from (select * from logs order by created_at desc limit 10) latest
+  )
+  select jsonb_build_object(
+    'config', (select to_jsonb(account) from account),
+    'counts', (select value from counts),
+    'recent', (select value from recent)
+  );
+$function$;
+
+revoke all on function public.get_mastodon_adkar_report(uuid) from public, anon, authenticated;
+grant execute on function public.get_mastodon_adkar_report(uuid) to service_role;
