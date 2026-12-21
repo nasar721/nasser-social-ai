@@ -12,7 +12,7 @@ const SERVICE_KEY = (() => {
 })();
 const ALLOWED_ORIGINS = new Set([
   "https://nasser-social-ai.vercel.app",
-  "https://nasser-social-ai-git-feat-reports-and-adkar-reconciliation-nasar721.vercel.app",
+  "https://nasser-social-ai-git-feat-reports-and-adkar-rec-616f49-nasar721.vercel.app",
 ]);
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
