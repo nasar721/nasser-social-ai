@@ -86,3 +86,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  footer{padding-bottom:8px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Assistant conversation polish */
+.assistant-bubble{display:flex;flex-direction:column;gap:5px;min-width:0}
+.assistant-bubble>span{display:block}
+.assistant-bubble>small{align-self:flex-end;font-size:8px;line-height:1;color:#98a2af;padding:0 2px}
+.assistant-message.user .assistant-bubble>small{color:#d1d9e4}
+.assistant-suggestions{display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:3px 0 7px;max-width:94%}
+.assistant-suggestions button{max-width:100%;border:1px solid #e5eaf1;border-radius:12px;background:#fff;color:#765b35;padding:8px 11px;text-align:right;font:600 10px 'Cairo';cursor:pointer;line-height:1.6;transition:background .15s ease,border-color .15s ease}
+.assistant-suggestions button:hover{background:#fbf7ef;border-color:#d8c4a2}
+.assistant-thinking{padding:10px 12px!important}
