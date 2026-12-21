@@ -7,7 +7,6 @@ set status = 'published',
     published_at = r.created
 from net._http_response r
 where l.request_id = r.id
-  and l.request_id = 76
   and l.status = 'queued'
   and r.status_code between 200 and 299
   and nullif((r.content::jsonb)->>'id', '') is not null;
@@ -61,6 +60,40 @@ begin
   execute v_definition;
 end
 $patch$;
+
+-- Expire old Mastodon requests without a recorded response into an explicit
+-- ambiguous state. Never blindly retry a request whose remote outcome is unknown.
+do $mastodon_patch$
+declare
+  v_definition text;
+  v_old_guard text := $old$if exists (select 1 from private.adkar_publish_log where status = 'queued') then
+    return jsonb_build_object('ok', false, 'reason', 'previous_request_pending');
+  end if;$old$;
+  v_new_guard text := $new$update private.adkar_publish_log
+  set status = 'ambiguous'
+  where status = 'queued'
+    and created_at < now() - interval '30 minutes'
+    and not exists (
+      select 1 from net._http_response r
+      where r.id = private.adkar_publish_log.request_id
+    );
+
+  if exists (
+    select 1 from private.adkar_publish_log
+    where status in ('queued', 'ambiguous')
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'previous_request_unresolved');
+  end if;$new$;
+begin
+  select pg_get_functiondef('private.publish_adkar()'::regprocedure)
+    into v_definition;
+  if position(v_old_guard in v_definition) = 0 then
+    raise exception 'Expected Mastodon Adkar pending guard was not found; refusing to patch a changed function.';
+  end if;
+  v_definition := replace(v_definition, v_old_guard, v_new_guard);
+  execute v_definition;
+end
+$mastodon_patch$;
 
 create or replace function public.get_mastodon_adkar_report(p_user_id uuid)
 returns jsonb
