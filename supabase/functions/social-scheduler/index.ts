@@ -2,7 +2,14 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const secretMap = Deno.env.get("SUPABASE_SECRET_KEYS");
-const SERVICE_KEY = secretMap ? JSON.parse(secretMap)["default"] : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+const SERVICE_KEY = (() => {
+  try {
+    const configured = secretMap ? JSON.parse(secretMap)["default"] : undefined;
+    return configured ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  } catch {
+    return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  }
+})();
 const X_CLIENT_ID = Deno.env.get("X_CLIENT_ID");
 const X_CLIENT_SECRET = Deno.env.get("X_CLIENT_SECRET");
 const META_GRAPH_VERSION = Deno.env.get("META_GRAPH_API_VERSION") ?? "v27.0";
@@ -44,12 +51,23 @@ function validMastodonInstance(value: unknown): value is string {
   } catch { return false; }
 }
 
+async function providerRequest(input: RequestInfo | URL, init: RequestInit) {
+  try {
+    return await fetch(input, init);
+  } catch (cause) {
+    const error = new Error("provider_request_outcome_unknown");
+    (error as any).uncertain = true;
+    (error as any).cause = cause;
+    throw error;
+  }
+}
+
 async function mastodonFetch(instanceUrl: string, path: string, init: RequestInit = {}) {
   if (!validMastodonInstance(instanceUrl)) throw new Error("mastodon_instance_invalid");
   const base = new URL(instanceUrl);
   const target = new URL(path, base);
   if (target.origin !== base.origin) throw new Error("mastodon_origin_mismatch");
-  return await fetch(target, { ...init, redirect: "error", signal: AbortSignal.timeout(20000) });
+  return await providerRequest(target, { ...init, redirect: "error", signal: AbortSignal.timeout(20000) });
 }
 
 async function getXCredential(accountId: string, userId: string) {
@@ -105,7 +123,7 @@ async function publishQueued(row: any) {
     const credential = await getXCredential(row.social_account_id, row.user_id);
     const scopes = Array.isArray(credential.scopes) ? credential.scopes : [];
     if (!scopes.includes("tweet.write")) throw new Error("x_tweet_write_scope_missing");
-    const response = await fetch("https://api.x.com/2/tweets", {
+    const response = await providerRequest("https://api.x.com/2/tweets", {
       method: "POST",
       headers: { Authorization: `Bearer ${credential.access_token}`, "Content-Type": "application/json" },
       redirect: "error",
@@ -163,7 +181,7 @@ async function publishQueued(row: any) {
     ].includes(task))) throw new Error("meta_create_content_task_missing");
 
     const endpoint = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(account.external_account_id)}/feed`;
-    const response = await fetch(endpoint, {
+    const response = await providerRequest(endpoint, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${credential.page_access_token}`,
@@ -234,7 +252,8 @@ async function runDue() {
       } else published++;
     } catch (cause) {
       const err = cause as Error & { httpStatus?: number };
-      const uncertain = !err.httpStatus || err.httpStatus >= 500;
+      const uncertain = err.uncertain === true ||
+        (typeof err.httpStatus === "number" && ((err.httpStatus >= 200 && err.httpStatus < 300) || err.httpStatus >= 500));
       const status = uncertain ? "ambiguous" : "failed";
       await admin.from("scheduled_social_posts").update({
         status, http_status: err.httpStatus ?? null,
