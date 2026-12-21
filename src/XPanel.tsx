@@ -1,0 +1,136 @@
+import { useEffect, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { supabase } from './supabase';
+
+type XAccount = {
+  id: string;
+  display_name: string;
+  external_account_id: string;
+  connection_status: string;
+  connected_at: string | null;
+};
+
+const DRAFT_KEY = 'nasser-x-draft';
+
+export default function XPanel({ user }: { user: User | null }) {
+  const [accounts, setAccounts] = useState<XAccount[]>([]);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('سجّل الدخول إلى مساحة العمل لبدء ربط X.');
+  const [lastPostUrl, setLastPostUrl] = useState('');
+  const active = accounts.find(account => account.connection_status === 'connected');
+
+  async function refresh() {
+    if (!user) {
+      setAccounts([]);
+      setStatus('سجّل الدخول أولًا لربط حساب X.');
+      return;
+    }
+    setBusy(true);
+    const { data, error } = await supabase.functions.invoke('x-oauth', { body: { action: 'status' } });
+    setBusy(false);
+    if (error || data?.error) {
+      setStatus('تعذر قراءة حالة X. تحقق من الجلسة وإعدادات الخدمة ثم أعد المحاولة.');
+      return;
+    }
+    const list = Array.isArray(data?.accounts) ? data.accounts as XAccount[] : [];
+    setAccounts(list);
+    setStatus(list.some(item => item.connection_status === 'connected')
+      ? 'تم العثور على حساب X مرتبط.'
+      : 'لا يوجد حساب X مرتبط حتى الآن.');
+  }
+
+  useEffect(() => {
+    try { setDraft(localStorage.getItem(DRAFT_KEY) || ''); } catch { /* storage may be unavailable */ }
+  }, []);
+  useEffect(() => { void refresh(); }, [user?.id]);
+
+  async function connect() {
+    if (!user) return;
+    setBusy(true);
+    setStatus('جارٍ تجهيز تفويض X الآمن...');
+    const { data, error } = await supabase.functions.invoke('x-oauth', { body: { action: 'start' } });
+    setBusy(false);
+    if (error || !data?.authorization_url) {
+      const code = data?.error;
+      setStatus(code === 'x_oauth_not_configured'
+        ? 'يلزم إعداد X_CLIENT_ID وX_CLIENT_SECRET في أسرار Supabase أولًا.'
+        : 'تعذر بدء التفويض. تحقق من إعداد تطبيق X وعنوان الرجوع.');
+      return;
+    }
+    window.location.assign(data.authorization_url);
+  }
+
+  function saveDraft() {
+    try {
+      localStorage.setItem(DRAFT_KEY, draft);
+      setStatus('حُفظت مسودة X على هذا الجهاز فقط.');
+    } catch {
+      setStatus('تعذر حفظ المسودة في تخزين المتصفح.');
+    }
+  }
+
+  async function publish() {
+    if (!active || !draft.trim() || busy) return;
+    const text = draft.trim();
+    const containsUrl = /https?:\/\//i.test(text);
+    const confirmed = window.confirm(
+      `سيُنشر هذا النص علنًا على X باسم الحساب المرتبط. قد تُحتسب تكلفة API على الطلب، وقد تكون أعلى إذا احتوى المنشور على رابط.${containsUrl ? '\\n\\nلاحظ: يحتوي النص على رابط.' : ''}\\n\\nهل تؤكد النشر الآن؟`
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    setStatus('جارٍ إرسال المنشور إلى X...');
+    const { data, error } = await supabase.functions.invoke('x-oauth', {
+      body: { action: 'publish', account_id: active.id, text },
+    });
+    setBusy(false);
+    if (error || !data?.success) {
+      setStatus(data?.error === 'token_expired'
+        ? 'انتهت صلاحية التفويض. افصل الحساب ثم أعد ربطه.'
+        : 'لم يتم النشر. راجع صلاحية API والرصيد والاتصال ثم أعد المحاولة.');
+      return;
+    }
+    setLastPostUrl(typeof data.url === 'string' ? data.url : '');
+    setDraft('');
+    try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+    setStatus('أفادت X بنجاح إنشاء المنشور.');
+  }
+
+  async function disconnect(accountId: string) {
+    if (!window.confirm('سيُحذف اتصال X المحفوظ من التطبيق. هل تريد المتابعة؟')) return;
+    setBusy(true);
+    const { data, error } = await supabase.functions.invoke('x-oauth', {
+      body: { action: 'disconnect', account_id: accountId },
+    });
+    setBusy(false);
+    if (error || !data?.success) {
+      setStatus('تعذر فصل حساب X. أعد المحاولة.');
+      return;
+    }
+    setStatus('تم حذف بيانات الاتصال من التطبيق. قد تحتاج إلى إلغاء التفويض من إعدادات X أيضًا.');
+    await refresh();
+  }
+
+  return <section className="panel settings-panel x-panel" style={{ marginBottom: 18 }}>
+    <div className="x-panel-heading">
+      <div><h3>X · تويتر سابقًا</h3><p>ربط رسمي عبر OAuth 2.0 + PKCE. لا نطلب كلمة مرور X أو رموز الدخول داخل الواجهة.</p></div>
+      <span className="status">{active ? 'متصل' : 'غير مرتبط'}</span>
+    </div>
+    <div className="settings-actions">
+      <button className="primary" disabled={busy || !user} onClick={() => void connect()}>{busy ? 'جارٍ التنفيذ...' : active ? 'إعادة ربط الحساب' : 'ربط حساب X'}</button>
+      <button className="outline" disabled={busy || !user} onClick={() => void refresh()}>تحديث الحالة</button>
+    </div>
+    <p className="status x-status" aria-live="polite">{status}</p>
+    {accounts.map(account => <div className="post-row x-account" key={account.id}>
+      <div><b>{account.display_name}</b><small dir="ltr">ID: {account.external_account_id}</small><small>{account.connection_status === 'connected' ? 'متصل' : 'غير متصل'}</small></div>
+      <button className="outline danger" disabled={busy} onClick={() => void disconnect(account.id)}>فصل الحساب</button>
+    </div>)}
+    {active && <div className="x-composer">
+      <h4>منشور جديد على X</h4>
+      <textarea value={draft} onChange={event => setDraft(event.target.value)} rows={5} maxLength={1000} placeholder="اكتب نص المنشور هنا..." />
+      <div className="x-compose-footer"><small>{Array.from(draft).length} حرفًا · الحد الإرشادي الشائع 280 حرفًا، وقد يختلف احتساب الروابط والرموز.</small><div className="settings-actions"><button className="outline" disabled={busy || !draft.trim()} onClick={saveDraft}>حفظ كمسودة</button><button className="primary" disabled={busy || !draft.trim()} onClick={() => void publish()}>مراجعة ثم نشر</button></div></div>
+      {lastPostUrl && <p><a href={lastPostUrl} target="_blank" rel="noreferrer">فتح المنشور المنشور على X</a></p>}
+    </div>}
+    <div className="x-safety-note"><b>النشر الآمن</b><span>لا يوجد نشر تلقائي أو جدولة فعالة في هذا التكامل. كل منشور يتطلب تأكيدًا منفصلًا. لا تُنفّذ قراءات أو تحليلات مدفوعة تلقائيًا.</span></div>
+  </section>;
+}
