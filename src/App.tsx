@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 const MastodonPanel = lazy(() => import('./MastodonPanel'));
 const XPanel = lazy(() => import('./XPanel'));
 const FacebookPanel = lazy(() => import('./FacebookPanel'));
 const InsightsPanel = lazy(() => import('./InsightsPanel'));
-import { Activity, BarChart3, Bot, CalendarDays, ChevronLeft, CircleHelp, FileText, Gauge, LayoutDashboard, Link2, MessageCircle, Plus, Search, Settings, ShieldCheck, Sparkles, Users, WandSparkles, Upload, Download, Trash2, Save, CheckCircle2 } from 'lucide-react';
+import { Activity, BarChart3, Bot, CalendarDays, ChevronLeft, CircleHelp, FileText, Gauge, LayoutDashboard, Link2, MessageCircle, Plus, Search, Settings, ShieldCheck, Sparkles, Users, WandSparkles, Upload, Download, Trash2, Save, CheckCircle2, Send, X, LoaderCircle } from 'lucide-react';
 
 type Post = { id: string; body: string; published_at?: string; permalink?: string; metrics?: Record<string, number>; source?: string };
 type Draft = { id: string; title: string; body: string; status: 'draft' | 'ready'; updatedAt: string; plannedFor?: string | null };
@@ -149,7 +149,66 @@ export default function App(){
  {active==='التقارير'&&<><PageTitle title="التقارير" desc="ملخص قابل للتنزيل للبيانات التي استوردتها محليًا." action={<button className="primary" onClick={downloadReport}><Download size={16}/> تنزيل التقرير</button>}/><div className="stats">{[['عدد المنشورات',posts.length],['إجمالي التفاعل',engagement],['المسودات',drafts.length],['متوسط التفاعل',posts.length?Math.round(engagement/posts.length):0]].map(([l,v])=><article className="stat" key={String(l)}><div className="stat-top">{l}</div><strong>{v}</strong></article>)}</div><div className="panel"><h3>ملاحظات حول دقة التقرير</h3><p className="longtext">تعتمد النتائج على الحقول الموجودة في الملف المستورد فقط. إذا لم يتضمن الملف أعداد الإعجابات أو التعليقات أو المشاركات فستظهر قيمها صفرًا، ولا يعني ذلك عدم وجود تفاعل فعلي. لا تُعد هذه المؤشرات بيانات رسمية من Meta.</p></div></>}
  {active==='التكاملات'&&<><PageTitle title="التكاملات ومصادر البيانات" desc="أضف بياناتك بأمان، أو جهّز التكامل الرسمي عندما تتوفر إعداداته."/><Suspense fallback={<div className="panel" role="status">جارٍ تحميل التكاملات...</div>}><XPanel user={user}/><MastodonPanel user={user}/><FacebookPanel user={user}/></Suspense><div className="panel import-panel"><div className="upload-icon"><Upload size={23}/></div><div><h3>استيراد ملف بيانات</h3><p>يدعم التطبيق ملفات CSV وJSON. تبقى البيانات في تخزين المتصفح في هذه النسخة.</p><button className="primary" onClick={()=>fileRef.current?.click()}><Upload size={16}/> اختيار ملف</button><button className="outline" onClick={()=>setMessage('CSV: أعمدة مقترحة message أو text وcreated_time وpermalink_url وlikes وcomments وshares. JSON: مصفوفة من الكائنات التي تحتوي على message أو text.')}>عرض الصيغ المدعومة</button></div></div><input ref={fileRef} type="file" accept=".csv,.json,text/csv,application/json" hidden onChange={e=>{void importFile(e.target.files?.[0]);e.currentTarget.value='';}}/><div className="notice"><ShieldCheck size={18}/><div><b>تنبيه أمني</b><span>لا ترفع ملفات تحتوي على كلمات مرور أو رموز جلسات أو بيانات خاصة لا تحتاجها للتحليل. لا تضع مفاتيح سرية في الواجهة الأمامية.</span></div></div></>}
  {active==='الإعدادات'&&<><PageTitle title="الإعدادات" desc="إعدادات النسخة المحلية وإدارة بيانات مساحة العمل."/><div className="panel settings-panel"><h3>تسجيل الدخول والمزامنة السحابية</h3><p>أدخل بريدك الإلكتروني لإرسال رابط دخول آمن. لا نطلب كلمة مرور فيسبوك.</p>{user?<p>تم تسجيل الدخول: {user.email||user.id}. حالة السحابة: {cloudState}</p>:<><div className="settings-actions"><button className="primary" disabled={authBusy} onClick={()=>void sendGoogleLogin()}>{authBusy?'جارٍ التحويل...':'المتابعة باستخدام Google'}</button><input type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني"/><button className="outline" disabled={authBusy} onClick={()=>void sendMagicLink()}>{authBusy?'جارٍ الإرسال...':'إرسال رابط الدخول بالبريد'}</button></div><small className="muted">قد يتطلب تسجيل Google تفعيل مزوّد Google في إعدادات Supabase أولًا.</small></>}</div><div className="panel settings-panel"><h3>إدارة البيانات المحلية</h3><p>المسودات والمنشورات المستوردة محفوظة في تخزين المتصفح على هذا الجهاز فقط.</p><div className="settings-actions"><button className="outline" onClick={downloadReport}><Download size={15}/> تصدير نسخة احتياطية</button><button className="outline" onClick={()=>document.getElementById('restore-backup-input')?.click()}><Upload size={15}/> استعادة نسخة</button><button className="outline" onClick={exportPostsCSV}><Download size={15}/> تصدير المنشورات CSV</button><input id="restore-backup-input" type="file" accept="application/json,.json" hidden onChange={e=>{void restoreBackup(e.target.files?.[0]);e.currentTarget.value='';}}/><button className="outline danger" onClick={()=>{if(confirm('هل تريد حذف جميع المنشورات المستوردة؟'))setPosts([]);}}><Trash2 size={15}/> حذف المنشورات المستوردة</button><button className="outline danger" onClick={()=>{if(confirm('هل تريد حذف جميع المسودات؟'))setDrafts([]);}}><Trash2 size={15}/> حذف المسودات</button></div></div><div className="panel settings-panel"><h3>حالة الربط</h3><p>Supabase متصل عند تسجيل الدخول. يتطلب تشغيل مساعد الذكاء الاصطناعي ضبط OPENAI_API_KEY في أسرار Edge Functions. تكامل Meta ينتظر إعداد تطبيق OAuth وموافقات الصلاحيات.</p><span className="status">وضع محلي تجريبي</span></div></>}
- <footer>© 2026 NASSER SOCIAL AI <span>مصمم لإدارة المحتوى بمسؤولية وخصوصية</span></footer></main></div>
+ <footer>© 2026 NASSER SOCIAL AI <span>مصمم لإدارة المحتوى بمسؤولية وخصوصية</span></footer></main><AssistantDock user={user} onLogin={()=>go('الإعدادات')}/></div>
 }
+
+type AssistantMessage = { role: 'assistant' | 'user'; content: string };
+function AssistantDock({user,onLogin}:{user:User|null;onLogin:()=>void}) {
+ const [open,setOpen]=useState(false);
+ const [input,setInput]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [notice,setNotice]=useState('');
+ const [messages,setMessages]=useState<AssistantMessage[]>([{role:'assistant',content:'مرحبًا! أنا مساعد Nasser Social AI. أستطيع مساعدتك في التخطيط للمحتوى، وصياغة المنشورات، وتحليل الأفكار، وتحسين حضورك الرقمي. ما الذي نعمل عليه اليوم؟'}]);
+ const endRef=useRef<HTMLDivElement|null>(null);
+ useEffect(()=>{if(open)endRef.current?.scrollIntoView({behavior:'smooth',block:'end'});},[messages,busy,open]);
+ async function sendMessage(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  const prompt=input.trim();
+  if(!prompt||busy)return;
+  if(!user){setNotice('سجّل الدخول أولًا لاستخدام المساعد.');return;}
+  const history=messages.slice(-10).map(item=>({role:item.role,content:item.content}));
+  setMessages(prev=>[...prev,{role:'user',content:prompt}]);
+  setInput('');
+  setNotice('');
+  setBusy(true);
+  try{
+   const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task:'chat',content:prompt,history}});
+   if(error||data?.error){
+    const code=data?.error;
+    const explanation=code==='openai_key_missing'?'خدمة الذكاء الاصطناعي لم تُفعّل بعد على الخادم. يلزم إعداد مفتاح الخدمة في أسرار Supabase.':code==='openai_rate_limited'?'الخدمة مشغولة أو وصلت إلى حد الطلبات مؤقتًا. حاول لاحقًا.':code==='authentication_required'||code==='invalid_session'?'انتهت جلسة الدخول. سجّل الدخول مجددًا.':'تعذر الاتصال بالمساعد. تحقق من إعداد الخدمة ثم أعد المحاولة.';
+    setMessages(prev=>[...prev,{role:'assistant',content:explanation}]);
+   }else{
+    setMessages(prev=>[...prev,{role:'assistant',content:String(data?.result||'لم يصل رد صالح من المساعد.')}]);
+   }
+  }catch{
+   setMessages(prev=>[...prev,{role:'assistant',content:'حدث خطأ في الاتصال. تحقق من الإنترنت ثم أعد المحاولة.'}]);
+  }finally{setBusy(false);}
+ }
+ return <div className="assistant-dock">
+  {open&&<section className="assistant-window" role="dialog" aria-label="مساعد Nasser Social AI">
+   <div className="assistant-head">
+    <div className="assistant-identity"><span className="assistant-avatar"><Bot size={21}/></span><div><b>مساعد Nasser AI</b><small>{user?'جلسة آمنة':'يلزم تسجيل الدخول'}</small></div></div>
+    <button className="assistant-close" type="button" aria-label="إغلاق المساعد" onClick={()=>setOpen(false)}><X size={18}/></button>
+   </div>
+   <div className="assistant-intro"><Sparkles size={15}/> مساعد للمحتوى والتخطيط والتحليل — لا ينشر أو يغيّر إعدادات حساباتك.</div>
+   <div className="assistant-messages" aria-live="polite">
+    {messages.map((item,index)=><div className={`assistant-message ${item.role}`} key={index}><span>{item.content}</span></div>)}
+    {busy&&<div className="assistant-message assistant"><span className="assistant-thinking"><LoaderCircle size={15}/> أفكر في طلبك...</span></div>}
+    <div ref={endRef}/>
+   </div>
+   {!user&&<button className="assistant-login" type="button" onClick={onLogin}>تسجيل الدخول لتفعيل المحادثة</button>}
+   {notice&&<div className="assistant-notice">{notice}</div>}
+   <form className="assistant-composer" onSubmit={sendMessage}>
+    <textarea value={input} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(!busy&&user)event.currentTarget.form?.requestSubmit();}}} placeholder={user?'اكتب سؤالك أو فكرتك هنا...':'سجّل الدخول أولًا'} rows={2} maxLength={2000} disabled={!user||busy}/>
+    <button type="submit" aria-label="إرسال الرسالة" disabled={!user||busy||!input.trim()}><Send size={17}/></button>
+   </form>
+   <div className="assistant-footnote">قد تحتاج المعلومات المهمة إلى تحقق. راجع الرد قبل استخدامه.</div>
+  </section>}
+  <button className={`assistant-launch ${open?'is-open':''}`} type="button" onClick={()=>setOpen(value=>!value)} aria-expanded={open} aria-label={open?'إغلاق المساعد الذكي':'فتح المساعد الذكي'}>
+   {open?<X size={20}/>:<Bot size={21}/>}<span>{open?'إغلاق':'المساعد الذكي'}</span>
+  </button>
+ </div>;
+}
+
 function PageTitle({title,desc,action}:{title:string;desc:string;action?:ReactNode}){return <section className="page-title"><div><div className="eyebrow"><Sparkles size={14}/> NASSER SOCIAL AI</div><h1>{title}</h1><p>{desc}</p></div>{action}</section>}
 function Empty({title,text}:{title:string;text:string}){return <div className="empty-state"><div className="chart-icon"><FileText size={25}/></div><b>{title}</b><span>{text}</span></div>}
