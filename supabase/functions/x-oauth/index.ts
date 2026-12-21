@@ -93,13 +93,13 @@ async function callback(req: Request) {
   let accountId = existing?.id as string | undefined;
   if (accountId) {
     const { error: updateError } = await admin.from("social_accounts").update({
-      display_name: displayName, connection_status: "connected", connected_at: new Date().toISOString(),
+      display_name: displayName, profile_image_url: profile.profile_image_url ?? null, connection_status: "connected", connected_at: new Date().toISOString(),
     }).eq("id", accountId).eq("user_id", userId);
     if (updateError) return html("تعذر حفظ حالة الحساب في قاعدة البيانات.", 500);
   } else {
     const { data, error: insertError } = await admin.from("social_accounts").insert({
       user_id: userId, provider: "x", external_account_id: externalId, display_name: displayName,
-      account_kind: "personal", connection_status: "connected", connected_at: new Date().toISOString(),
+      profile_image_url: profile.profile_image_url ?? null, account_kind: "personal", connection_status: "connected", connected_at: new Date().toISOString(),
     }).select("id").single();
     if (insertError || !data) return html("تعذر إنشاء سجل الحساب في قاعدة البيانات.", 500);
     accountId = data.id;
@@ -171,10 +171,34 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "status") {
     const { data, error } = await admin.from("social_accounts")
-      .select("id,display_name,external_account_id,connection_status,connected_at")
+      .select("id,display_name,external_account_id,profile_image_url,connection_status,connected_at")
       .eq("user_id", user.id).eq("provider", "x");
     if (error) return json({ error: "status_unavailable" }, 500);
-    return json({ accounts: data ?? [] });
+    const accounts = data ?? [];
+    // Older linked accounts have no cached avatar. Fetch it once and persist it.
+    for (const account of accounts) {
+      if (account.connection_status !== "connected" || account.profile_image_url) continue;
+      const credentialResult = await getCredential(account.id, user.id);
+      if (credentialResult.error) continue;
+      const profileResponse = await fetch(
+        "https://api.x.com/2/users/me?user.fields=profile_image_url,name",
+        { headers: { Authorization: `Bearer ${credentialResult.credential.access_token}` } },
+      );
+      if (!profileResponse.ok) continue;
+      const profileData = await profileResponse.json().catch(() => ({}));
+      const profile = profileData?.data;
+      if (!profile?.id || String(profile.id) !== account.external_account_id) continue;
+      const imageUrl = typeof profile.profile_image_url === "string" ? profile.profile_image_url : null;
+      const displayName = String(profile.name || account.display_name);
+      const { error: updateError } = await admin.from("social_accounts").update({
+        profile_image_url: imageUrl, display_name: displayName,
+      }).eq("id", account.id).eq("user_id", user.id);
+      if (!updateError) {
+        account.profile_image_url = imageUrl;
+        account.display_name = displayName;
+      }
+    }
+    return json({ accounts });
   }
 
   if (body.action === "disconnect") {
