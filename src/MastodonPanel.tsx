@@ -2,6 +2,20 @@ import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
+type MastodonFunctionError = { context?: { json?: () => Promise<any> } };
+
+async function functionErrorCode(error: unknown, data: any): Promise<string> {
+  if (typeof data?.error === 'string') return data.error;
+  try {
+    const context = (error as MastodonFunctionError | null)?.context;
+    if (context && typeof context.json === 'function') {
+      const detail = await context.json();
+      if (typeof detail?.error === 'string') return detail.error;
+    }
+  } catch { /* The function gateway may return a non-JSON response. */ }
+  return '';
+}
+
 type Account = {
   id: string;
   display_name: string;
@@ -22,6 +36,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
   const [notifications, setNotifications] = useState<Array<{id:string;type:string;created_at:string|null;account:{acct:string;display_name:string};status:{content:string;url:string|null}|null}>>([]);
   const [draft, setDraft] = useState('');
   const [activityStatus, setActivityStatus] = useState('');
+  const [notificationsScopeMissing, setNotificationsScopeMissing] = useState(false);
   const activeAccount = accounts.find(a => a.connection_status === 'connected');
 
   const refresh = useCallback(async () => {
@@ -70,12 +85,21 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       body: { action: kind, account_id: activeAccount.id },
     });
     setBusy(false);
-    if (error || data?.error) {
+    const errorCode = await functionErrorCode(error, data);
+    if (error || errorCode) {
+      if (kind === 'notifications' && errorCode === 'notification_scope_missing') {
+        setNotificationsScopeMissing(true);
+        setActivityStatus('تم اكتشاف أن إذن قراءة الإشعارات غير ممنوح. جدّد صلاحيات Mastodon لتفعيله.');
+        return;
+      }
       setActivityStatus('تعذر تحميل البيانات. تحقق من الاتصال ثم أعد المحاولة.');
       return;
     }
     if (kind === 'statuses') setPosts(Array.isArray(data?.statuses) ? data.statuses : []);
-    else setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
+    else {
+      setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
+      setNotificationsScopeMissing(false);
+    }
     setActivityStatus(kind === 'statuses' ? 'تم تحديث المنشورات.' : 'تم تحديث الإشعارات.');
   }
 
@@ -92,13 +116,27 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       }),
     ]);
     setBusy(false);
-    if (statusesResult.error || statusesResult.data?.error || notificationsResult.error || notificationsResult.data?.error) {
-      setActivityStatus('تعذر تحديث كل البيانات. يمكنك إعادة المحاولة.');
-      return;
+    const notificationsErrorCode = await functionErrorCode(notificationsResult.error, notificationsResult.data);
+    const statusesOk = !statusesResult.error && !statusesResult.data?.error;
+    const notificationsOk = !notificationsResult.error && !notificationsErrorCode;
+    if (statusesOk) setPosts(Array.isArray(statusesResult.data?.statuses) ? statusesResult.data.statuses : []);
+    if (notificationsOk) {
+      setNotifications(Array.isArray(notificationsResult.data?.notifications) ? notificationsResult.data.notifications : []);
+      setNotificationsScopeMissing(false);
+    } else if (notificationsErrorCode === 'notification_scope_missing') {
+      setNotificationsScopeMissing(true);
     }
-    setPosts(Array.isArray(statusesResult.data?.statuses) ? statusesResult.data.statuses : []);
-    setNotifications(Array.isArray(notificationsResult.data?.notifications) ? notificationsResult.data.notifications : []);
-    setActivityStatus('تم تحديث المنشورات والإشعارات معًا.');
+    if (!statusesOk && !notificationsOk) {
+      setActivityStatus('تعذر تحديث المنشورات والإشعارات. تحقق من الاتصال ثم أعد المحاولة.');
+    } else if (notificationsResult.data?.error === 'notification_scope_missing') {
+      setActivityStatus('تم تحديث المنشورات. لعرض الإشعارات، جدّد صلاحيات Mastodon ووافق على إذن قراءة الإشعارات.');
+    } else if (!notificationsOk) {
+      setActivityStatus('تم تحديث المنشورات، لكن تعذر تحميل الإشعارات حاليًا.');
+    } else if (!statusesOk) {
+      setActivityStatus('تم تحديث الإشعارات، لكن تعذر تحميل المنشورات حاليًا.');
+    } else {
+      setActivityStatus('تم تحديث المنشورات والإشعارات معًا.');
+    }
   }
 
   useEffect(() => {
@@ -183,7 +221,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
     <div className="settings-actions">
       <input type="url" value={instance} onChange={e => setInstance(e.target.value)} placeholder="https://mastodon.social" aria-label="عنوان خادم Mastodon" />
       <button className="primary" disabled={busy || !user} onClick={() => void connect()}>
-        {busy ? 'جارٍ التنفيذ...' : 'ربط حساب Mastodon'}
+        {busy ? 'جارٍ التنفيذ...' : activeAccount ? 'تجديد صلاحيات Mastodon' : 'ربط حساب Mastodon'}
       </button>
       <button className="outline" disabled={busy || !user} onClick={() => void refresh()}>تحديث الحالة</button>
     </div>
@@ -208,6 +246,9 @@ export default function MastodonPanel({ user }: { user: User | null }) {
         <button className="outline" disabled={busy} onClick={() => void loadActivity('notifications')}>الإشعارات</button>
       </div>
       <p className="status" aria-live="polite">{activityStatus}</p>
+      {notificationsScopeMissing && <div className="notice" role="status">
+        <div><b>إذن الإشعارات غير متاح حاليًا</b><span>حسابك متصل، لكن إذن read:notifications غير موجود في التفويض الحالي. اضغط «تجديد صلاحيات Mastodon» وأكمل الموافقة في موقع Mastodon؛ لن يتم ذلك تلقائيًا.</span></div>
+      </div>}
       <div>
         <h4>المنشورات الأخيرة</h4>
         {posts.length === 0 && <p className="muted">لا توجد منشورات لعرضها حاليًا، أو لم يتم تحميلها بعد.</p>}
