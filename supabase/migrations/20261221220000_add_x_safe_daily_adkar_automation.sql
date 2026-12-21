@@ -67,7 +67,7 @@ as $$
     cross join lateral jsonb_each(src.data) as cat(key, value)
     cross join lateral jsonb_array_elements(cat.value) as item
     where nullif(trim(item->>'content'), '') is not null
-      and char_length(item->>'content') <= 260
+      and char_length(item->>'content') <= 130
   ) candidate
   where not exists (
     select 1
