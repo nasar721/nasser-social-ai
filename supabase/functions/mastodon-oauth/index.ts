@@ -61,6 +61,30 @@ async function sha256(value: string) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function base64Url(bytes: Uint8Array) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
+async function derivePkceVerifier(state: string) {
+  if (!CLIENT_SECRET) throw new Error("mastodon_oauth_not_configured");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(CLIENT_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(state));
+  return base64Url(new Uint8Array(signature));
+}
+
+async function pkceChallenge(verifier: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return base64Url(new Uint8Array(digest));
+}
+
 async function requireUser(req: Request) {
   const auth = req.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
@@ -123,6 +147,7 @@ async function callback(req: Request) {
       client_id: CLIENT_ID,
       client_secret: CLIENT_SECRET,
       redirect_uri: REDIRECT_URI,
+      code_verifier: await derivePkceVerifier(state),
       scope: SCOPES,
     }),
   });
@@ -215,6 +240,8 @@ Deno.serve(async (req: Request) => {
     });
     if (error) return json(req, { error: "could_not_create_oauth_state" }, 500);
 
+    const verifier = await derivePkceVerifier(state);
+    const challenge = await pkceChallenge(verifier);
     const authorize = new URL(`${instance}/oauth/authorize`);
     authorize.search = new URLSearchParams({
       response_type: "code",
@@ -222,6 +249,8 @@ Deno.serve(async (req: Request) => {
       redirect_uri: REDIRECT_URI,
       scope: SCOPES,
       state,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
     }).toString();
     return json(req, { authorization_url: authorize.toString() });
   }
