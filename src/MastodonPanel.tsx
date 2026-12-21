@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
@@ -15,6 +15,8 @@ async function functionErrorCode(error: unknown, data: any): Promise<string> {
   } catch { /* The function gateway may return a non-JSON response. */ }
   return '';
 }
+
+type ActivityEvent = { id: string; kind: 'refresh' | 'notifications' | 'draft' | 'publish' | 'error' | 'connect' | 'disconnect'; label: string; at: string };
 
 type Account = {
   id: string;
@@ -40,7 +42,38 @@ export default function MastodonPanel({ user }: { user: User | null }) {
   const publishGuard = useRef(false);
   const [activityStatus, setActivityStatus] = useState('');
   const [notificationsScopeMissing, setNotificationsScopeMissing] = useState(false);
+  const [activityLog, setActivityLog] = useState<ActivityEvent[]>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('nasser-mastodon-activity-log') || '[]');
+      return Array.isArray(stored) ? stored.filter((item: any) =>
+        item && typeof item.id === 'string' && typeof item.label === 'string' &&
+        typeof item.at === 'string' && ['refresh','notifications','draft','publish','error','connect','disconnect'].includes(item.kind)
+      ).slice(0, 50) : [];
+    } catch { return []; }
+  });
   const activeAccount = accounts.find(a => a.connection_status === 'connected');
+  const analytics = useMemo(() => {
+    const totalReplies = posts.reduce((sum, post) => sum + Math.max(0, Number(post.replies_count) || 0), 0);
+    const totalFavourites = posts.reduce((sum, post) => sum + Math.max(0, Number(post.favourites_count) || 0), 0);
+    const totalReblogs = posts.reduce((sum, post) => sum + Math.max(0, Number(post.reblogs_count) || 0), 0);
+    const topPost = [...posts].sort((a, b) =>
+      (b.replies_count + b.favourites_count + b.reblogs_count) -
+      (a.replies_count + a.favourites_count + a.reblogs_count)
+    )[0];
+    return { totalReplies, totalFavourites, totalReblogs, interactions: totalReplies + totalFavourites + totalReblogs, topPost };
+  }, [posts]);
+
+  useEffect(() => {
+    try { localStorage.setItem('nasser-mastodon-activity-log', JSON.stringify(activityLog.slice(0, 50))); }
+    catch { /* local activity history is optional */ }
+  }, [activityLog]);
+
+  function recordActivity(kind: ActivityEvent['kind'], label: string) {
+    setActivityLog(current => [{
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind, label, at: new Date().toISOString(),
+    }, ...current].slice(0, 50));
+  }
 
   const refresh = useCallback(async () => {
     if (!user) {
@@ -73,6 +106,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
     }));
     setAccounts(enriched);
     setStatus(list.length ? 'تم العثور على حسابات مرتبطة.' : 'لا يوجد حساب Mastodon مرتبط حتى الآن.');
+    recordActivity('refresh', 'تم تحديث حالة الاتصال وبيانات الحساب.');
   }, [user?.id]);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -102,8 +136,9 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       setActivityStatus('تعذر تحميل البيانات. تحقق من الاتصال ثم أعد المحاولة.');
       return;
     }
-    if (kind === 'statuses') setPosts(Array.isArray(data?.statuses) ? data.statuses : []);
+    if (kind === 'statuses') { setPosts(Array.isArray(data?.statuses) ? data.statuses : []); recordActivity('refresh', 'تم تحديث قائمة المنشورات.'); }
     else {
+      recordActivity('notifications', 'تم تحديث الإشعارات.');
       setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
       setNotificationsScopeMissing(false);
     }
@@ -134,6 +169,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       setNotificationsScopeMissing(true);
     }
     if (!statusesOk && !notificationsOk) {
+      recordActivity('error', 'تعذر تحديث المنشورات والإشعارات.');
       setActivityStatus('تعذر تحديث المنشورات والإشعارات. تحقق من الاتصال ثم أعد المحاولة.');
     } else if (notificationsResult.data?.error === 'notification_scope_missing') {
       setActivityStatus('تم تحديث المنشورات. لعرض الإشعارات، جدّد صلاحيات Mastodon ووافق على إذن قراءة الإشعارات.');
@@ -142,6 +178,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
     } else if (!statusesOk) {
       setActivityStatus('تم تحديث الإشعارات، لكن تعذر تحميل المنشورات حاليًا.');
     } else {
+      recordActivity('refresh', 'تم تحديث المنشورات والإشعارات معًا.');
       setActivityStatus('تم تحديث المنشورات والإشعارات معًا.');
     }
   }
@@ -154,6 +191,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
     try {
       localStorage.setItem('nasser-mastodon-draft', draft);
       localStorage.setItem('nasser-mastodon-visibility', visibility);
+      recordActivity('draft', 'تم حفظ مسودة محليًا على هذا الجهاز.');
       setActivityStatus('تم حفظ المسودة ومستوى ظهورها على هذا الجهاز.');
     } catch {
       setActivityStatus('تعذر حفظ المسودة على هذا الجهاز.');
@@ -180,6 +218,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
             : 'لم يؤكد Mastodon نجاح النشر. احتفظنا بالمسودة؛ افحص حسابك قبل إعادة المحاولة.');
         return;
       }
+      recordActivity('publish', 'أكد Mastodon نجاح نشر منشور.');
       setLastPublished({ url: typeof data.status?.url === 'string' ? data.status.url : null, created_at: data.status?.created_at ?? new Date().toISOString() });
       setDraft('');
       try { localStorage.removeItem('nasser-mastodon-draft'); } catch { /* ignore */ }
@@ -233,6 +272,7 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       setStatus('تعذر فصل الحساب. أعد المحاولة.');
       return;
     }
+    recordActivity('disconnect', 'تم فصل حساب Mastodon.');
     setStatus('تم فصل الحساب.');
     await refresh();
   }
@@ -314,5 +354,38 @@ export default function MastodonPanel({ user }: { user: User | null }) {
         </div>}
       </div>
     </div>}
+      <section className="panel" aria-label="تحليلات Mastodon" style={{ marginBottom: 14 }}>
+        <div className="panel-head">
+          <div><h4>تحليلات الحساب</h4><p>مؤشرات المنشورات العشرة الأخيرة التي جرى تحميلها فقط، وليست إحصاءات الحساب الكاملة.</p></div>
+          <span className="tag">بيانات مباشرة</span>
+        </div>
+        <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', marginTop: 14, marginBottom: 10 }}>
+          <div className="stat"><div className="stat-top">منشورات محمّلة</div><strong>{posts.length}</strong><small>ضمن آخر قائمة تم جلبها</small></div>
+          <div className="stat"><div className="stat-top">الإعجابات</div><strong>{analytics.totalFavourites.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
+          <div className="stat"><div className="stat-top">إعادات النشر</div><strong>{analytics.totalReblogs.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
+          <div className="stat"><div className="stat-top">الردود</div><strong>{analytics.totalReplies.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
+          <div className="stat"><div className="stat-top">إجمالي التفاعلات</div><strong>{analytics.interactions.toLocaleString('ar')}</strong><small>مجموع المؤشرات الثلاثة</small></div>
+        </div>
+        {analytics.topPost && <div className="post-row">
+          <b>الأعلى تفاعلًا ضمن القائمة</b>
+          <p>{analytics.topPost.content || 'منشور بدون نص'}</p>
+          <small>{(analytics.topPost.replies_count + analytics.topPost.favourites_count + analytics.topPost.reblogs_count).toLocaleString('ar')} تفاعل · لا يشمل بيانات خارج القائمة المحمّلة</small>
+          {analytics.topPost.url && <p><a href={analytics.topPost.url} target="_blank" rel="noreferrer">فتح المنشور</a></p>}
+        </div>}
+      </section>
+      <section className="panel" aria-label="سجل عمليات Mastodon" style={{ marginBottom: 14 }}>
+        <div className="panel-head">
+          <div><h4>سجل العمليات</h4><p>آخر 50 حدثًا على هذا الجهاز. لا يُحفظ نص المنشور أو رمز الدخول.</p></div>
+          <button className="outline" disabled={!activityLog.length} onClick={() => {
+            if (window.confirm('هل تريد مسح سجل العمليات المحلي؟')) setActivityLog([]);
+          }}>مسح السجل</button>
+        </div>
+        {activityLog.length === 0
+          ? <p className="muted" style={{ marginTop: 12 }}>لا توجد عمليات مسجلة بعد.</p>
+          : activityLog.slice(0, 12).map(event => <div className="post-row" key={event.id}>
+              <p>{event.label}</p>
+              <small>{new Date(event.at).toLocaleString()}</small>
+            </div>)}
+      </section>
   </section>;
 }
