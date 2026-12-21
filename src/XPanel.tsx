@@ -79,7 +79,7 @@ export default function XPanel({ user }: { user: User | null }) {
     const text = draft.trim();
     const containsUrl = /https?:\/\//i.test(text);
     const confirmed = window.confirm(
-      `سيُنشر هذا النص علنًا على X باسم الحساب المرتبط. قد تُحتسب تكلفة API على الطلب، وقد تكون أعلى إذا احتوى المنشور على رابط.${containsUrl ? '\\n\\nلاحظ: يحتوي النص على رابط.' : ''}\\n\\nهل تؤكد النشر الآن؟`
+      `سيُنشر هذا النص علنًا على X باسم الحساب المرتبط. قد تُحتسب تكلفة API على الطلب، وقد تكون أعلى إذا احتوى المنشور على رابط.${containsUrl ? '\n\nلاحظ: يحتوي النص على رابط.' : ''}\n\nهل تؤكد النشر الآن؟`
     );
     if (!confirmed) return;
     setBusy(true);
