@@ -71,7 +71,28 @@ function assessDraft(text:string){
  ];
  return {checks,score:Math.round(checks.filter(item=>item.ok).length/checks.length*100),hashtags:hashtags.length,links:(value.split("https://").length-1+value.split("http://").length-1)};
 }
-export default function App(){
+
+function runLocalTask(task:'improve'|'ideas'|'shorten'|'hooks'|'proofread', content:string):string {
+ const clean=content.replace(/[ \\t]+/g,' ').replace(/\\n{3,}/g,'\\n\\n').trim();
+ if(task==='ideas') return ['1. حوّل الفكرة إلى نصيحة عملية قصيرة: '+clean.slice(0,110), '2. اطرح سؤالًا يطلب تجربة الجمهور مع الموضوع.', '3. قدّم قائمة من ثلاث خطوات أو أخطاء شائعة مرتبطة بالفكرة.'].join('\\n\\n');
+ if(task==='hooks') return ['هل تعرف ما الذي يجعل هذه الفكرة مهمة؟','خطوة واحدة قد تغيّر طريقة تعاملك مع هذا الموضوع.','قبل أن تبدأ، انتبه إلى هذه النقطة.','ثلاثة أمور تستحق أن تعرفها عن هذا الموضوع.','ما الذي يغفل عنه كثيرون عند الحديث عن هذه الفكرة؟'].join('\\n');
+ if(task==='shorten') { const sentences=clean.split(/(?<=[.!؟])\\s+/).filter(Boolean); return (sentences.length>2?sentences.slice(0,2).join(' '):clean).slice(0,Math.max(160,Math.ceil(clean.length*.65))).trim(); }
+ if(task==='proofread') return clean.replace(/\\s+([،؛.!؟])/g,'$1').replace(/([،؛.!؟])(?=\\S)/g,'$1 ').replace(/([!?؟.])\\1+/g,'$1').replace(/ {2,}/g,' ');
+ return clean.split(/\\n+/).map(line=>line.trim()).filter(Boolean).join('\\n\\n');
+}
+function localChatReply(prompt:string):string {
+ const value=prompt.trim();
+ const normalized=value.toLocaleLowerCase('ar');
+ if(/^(مرحبا|مرحباً|السلام عليكم|اهلا|أهلا|سلام)/.test(value)) return 'أهلًا بك! أنا المساعد المحلي في Nasser Social AI. أعمل دون مفتاح API ودون إرسال نصوصك إلى مزوّد خارجي. أستطيع مساعدتك بقوالب وأفكار وخطط تحريرية ومراجعة أساسية.';
+ if(/خطة|جدول|تقويم/.test(normalized)) return 'خطة محتوى بسيطة لمدة 5 أيام:\\n\\n1. معلومة مفيدة مرتبطة بمجالك.\\n2. سؤال يفتح نقاشًا محترمًا.\\n3. نصيحة عملية قابلة للتطبيق.\\n4. قصة أو تجربة موثوقة مع درس واضح.\\n5. ملخص أسبوعي مع دعوة للتفاعل.\\n\\nراجع دقة المعلومات، ولا تنشر تلقائيًا دون مراجعة.';
+ if(/فكرة|أفكار|مواضيع|موضوعات/.test(normalized)) return 'إليك أفكارًا قابلة للتطوير:\\n\\n1. خطأ شائع في مجالك وكيفية تجنبه.\\n2. ثلاث نصائح للمبتدئين.\\n3. سؤال للجمهور عن تجاربهم.\\n4. مقارنة بين طريقتين مع توضيح المزايا والقيود.\\n5. معلومة قصيرة مع مصدر موثوق.\\n\\nأضف المجال أو الجمهور للحصول على اقتراحات أدق.';
+ if(/هاشتاق|وسوم/.test(normalized)) return 'اختر 3 إلى 5 وسوم مرتبطة مباشرة بموضوع المنشور، وامزج بين وسم عام وآخر متخصص ووسم خاص بعلامتك. تجنب الوسوم غير المرتبطة أو تكرارها.';
+ if(/اكتب|صياغة|منشور/.test(normalized)) return 'قالب منشور قابل للتعديل:\\n\\n**افتتاحية:** ابدأ بسؤال أو فائدة واضحة.\\n\\n**الفكرة:** اشرح نقطة واحدة بلغة بسيطة، وأضف مثالًا موثوقًا إن توفر.\\n\\n**الخاتمة:** ما رأيك؟ شاركنا تجربتك أو سؤالك.\\n\\nأرسل موضوع المنشور والجمهور المقصود لأرتّب لك مسودة أولية.';
+ if(/حلل|تحليل|قيّم|تقييم/.test(normalized)) return 'لتحليل منشور، افحص هذه العناصر: وضوح الفكرة، قوة الافتتاحية، القيمة المقدمة، سهولة القراءة، ملاءمة النبرة، ودعوة التفاعل. أرسل نص المنشور وسأساعدك بمراجعة تحريرية أساسية.';
+ if(/حسن|حسّن|اختصر|دقق|صحح/.test(normalized)) return 'ألصق النص بعد وصف المطلوب (تحسين، اختصار، أو تدقيق). يمكنني إجراء تنسيق ومراجعة لغوية أساسية محليًا، لكنني لا أستبدل المراجعة البشرية أو التحقق من الحقائق.';
+ return 'أستطيع مساعدتك محليًا في إعداد أفكار محتوى، وخطة أسبوعية، وقوالب منشورات، وعناوين افتتاحية، ومراجعة نصوص أساسية.\\n\\nملاحظة: هذه نسخة محلية تعتمد على قواعد وقوالب؛ ليست نموذجًا توليديًا متصلًا بالإنترنت، لذلك لا تختلق معلومات حديثة ولا تعتبر نتائجها تحققًا من الحقائق.';
+}
+\nexport default function App(){
  const [active,setActive]=useState<string>(()=>{try{const saved=sessionStorage.getItem('nsa_active_page');return saved&&['نظرة عامة','تحليل المحتوى','منشئ المنشورات','التعليقات والجمهور','التقويم التحريري','التقارير','التكاملات','الإعدادات'].includes(saved)?saved:'نظرة عامة';}catch{return 'نظرة عامة';}});
  const [user,setUser]=useState<User|null>(null); const [authEmail,setAuthEmail]=useState(''); const [authBusy,setAuthBusy]=useState(false); const [cloudState,setCloudState]=useState('جارٍ التحقق من الاتصال السحابي...'); const [aiBusy,setAiBusy]=useState(false);
  const [posts,setPosts]=useState<Post[]>(()=>readStored<Post[]>('nsa_posts',[]));
@@ -94,44 +115,13 @@ export default function App(){
  async function sendMagicLink(){if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail)){setMessage('أدخل بريدًا إلكترونيًا صحيحًا.');return;}setAuthBusy(true);const {error}=await supabase.auth.signInWithOtp({email:authEmail,options:{emailRedirectTo:'https://nasser-social-ai.vercel.app'}});setAuthBusy(false);setMessage(error?'تعذر إرسال رابط الدخول: '+error.message:'أرسلنا رابط دخول إلى بريدك. افتحه على هذا الجهاز لإكمال تسجيل الدخول.');}
  async function logout(){await supabase.auth.signOut();setMessage('تم تسجيل الخروج.');}
  async function runAI(task:'improve'|'ideas'|'shorten'|'hooks'|'proofread'){
-  if(!user){setMessage('سجّل الدخول أولًا لاستخدام مساعد الذكاء الاصطناعي.');return;}
   if(!body.trim()){setMessage('اكتب نصًا أولًا ليعمل عليه المساعد.');return;}
   setAiBusy(true);
-  try{
-   const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task,content:body,audience:'الجمهور العام',tone:'واضح وجذاب'}});
-   let code=typeof data?.error==='string'?data.error:'';
-   if(error){
-    try{if(error.context&&typeof error.context.json==='function'){const detail=await error.context.json();code=detail?.error||code;}}catch{}
-    const messages:Record<string,string>={openai_key_missing:'مفتاح OpenAI غير مضبوط في أسرار Supabase.',openai_key_invalid:'مفتاح OpenAI غير صالح؛ راجع إعدادات أسرار Supabase.',openai_rate_limited:'تم بلوغ حد الطلبات لدى مزود الذكاء الاصطناعي؛ حاول لاحقًا.',authentication_required:'انتهت الجلسة؛ سجّل الدخول من جديد.',invalid_session:'جلسة الدخول غير صالحة؛ سجّل الدخول من جديد.',origin_not_allowed:'عنوان التطبيق غير مسموح به في إعدادات الاتصال.',server_not_configured:'إعدادات خدمة المساعد غير مكتملة.',ai_provider_error:'تعذر على مزود الذكاء الاصطناعي إكمال الطلب.',content_required_or_too_long:'النص فارغ أو أطول من الحد المسموح؛ اختصره ثم أعد المحاولة.',unsupported_task:'نوع المهمة غير مدعوم؛ حدّث الصفحة وأعد المحاولة.',empty_ai_response:'لم يُرجع المساعد نصًا؛ أعد المحاولة.',internal_error:'حدث خطأ داخلي في خدمة المساعد.'};
-    setMessage(messages[code]||('تعذر تشغيل المساعد: '+(error.message||'تحقق من الاتصال ثم أعد المحاولة.')));
-    return;
-   }
-   if(code){setMessage(code==='openai_key_missing'?'مفتاح OpenAI غير مضبوط في أسرار Supabase.':'تعذر تشغيل المساعد: '+code);return;}
-   if(typeof data?.result==='string'&&data.result.trim())setBody(data.result);
-   else setMessage('لم يصل ناتج صالح من المساعد. أعد المحاولة.');
-  }catch{
-   setMessage('تعذر الوصول إلى خدمة المساعد. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
-  }finally{setAiBusy(false);}
+  try{setBody(runLocalTask(task,body));setMessage('تمت المعالجة محليًا على هذا الجهاز دون إرسال النص إلى خدمة خارجية. راجع النتيجة قبل استخدامها.');}
+  catch{setMessage('تعذرت المعالجة المحلية؛ حاول مرة أخرى.');}
+  finally{setAiBusy(false);}
  }
- async function checkAI(){
-  if(!user){setMessage('سجّل الدخول أولًا لفحص المساعد.');return;}
-  setAiBusy(true);
-  try{
-   const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task:'health'}});
-   if(error){
-    let code=typeof data?.error==='string'?data.error:'';
-    try{if(error.context&&typeof error.context.json==='function'){const detail=await error.context.json();code=detail?.error||code;}}catch{}
-    const messages:Record<string,string>={authentication_required:'انتهت الجلسة؛ سجّل الدخول من جديد.',invalid_session:'جلسة الدخول غير صالحة؛ سجّل الدخول من جديد.',origin_not_allowed:'عنوان التطبيق غير مسموح به في إعدادات الاتصال.',server_not_configured:'إعدادات خدمة المساعد غير مكتملة.'};
-    setMessage(messages[code]||('تعذر فحص خدمة المساعد: '+(error.message||'خطأ اتصال')));
-    return;
-   }
-   if(data?.error){setMessage('تعذر فحص خدمة المساعد: '+data.error);return;}
-   if(data?.configured?.openai)setMessage('المساعد جاهز. النموذج: '+data.configured.model);
-   else setMessage('خدمة المساعد متصلة، لكن مفتاح OpenAI غير مضبوط في أسرار Supabase.');
-  }catch{
-   setMessage('تعذر فحص المساعد بسبب مشكلة اتصال. أعد المحاولة بعد التحقق من الإنترنت.');
-  }finally{setAiBusy(false);}
- }
+ async function checkAI(){setMessage('المساعد المحلي جاهز. لا يحتاج إلى مفتاح API أو رصيد، ولا يرسل نصوصك إلى مزوّد خارجي. قدراته تعتمد على قواعد وقوالب أساسية.');}
  async function scheduleDraft(id:string,value:string){const plannedFor=value?new Date(value).toISOString():null;const draft=drafts.find(item=>item.id===id);if(!draft)return;setDrafts(prev=>prev.map(item=>item.id===id?{...item,plannedFor}:item));if(user){const {error}=await supabase.from('content_drafts').upsert({id,user_id:user.id,title:draft.title,body:draft.body,status:draft.status,planned_for:plannedFor,updated_at:new Date().toISOString()},{onConflict:'id'});if(error){setMessage('حُفظ الموعد محليًا لكن تعذرت مزامنته: '+error.message);return;}}setMessage(plannedFor?'تم حفظ موعد الخطة التحريرية.':'تم إلغاء موعد الخطة التحريرية.');}
  async function deleteDraft(id:string){const isRemoteId=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id);if(user&&isRemoteId){const {error}=await supabase.from('content_drafts').delete().eq('id',id);if(error){setMessage('تعذر حذف المسودة من السحابة: '+error.message);return;}}setDrafts(prev=>prev.filter(x=>x.id!==id));setMessage(user&&isRemoteId?'تم حذف المسودة من الجهاز والسحابة.':'تم حذف المسودة من هذا الجهاز.');}
  function downloadReport(){const data={schema:'nasser-social-ai-backup',version:1,generated_at:new Date().toISOString(),posts,drafts,summary:{posts_count:posts.length,engagement:totals}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -148,64 +138,50 @@ export default function App(){
  {active==='التقويم التحريري'&&<><PageTitle title="التقويم التحريري" desc="نظّم أفكارك ومسوداتك. هذه النسخة لا تنشر تلقائيًا."/><div className="panel"><div className="calendar-head"><CalendarDays size={25}/><div><b>خطة محتوى مرنة</b><p>اختر مسودة من استوديو المحتوى وحدد موعد نشرها يدويًا في منصتك.</p></div></div>{drafts.length?[...drafts].sort((a,b)=>(a.plannedFor||'9999').localeCompare(b.plannedFor||'9999')).map(d=><div className="post-row" key={d.id}><b>{d.title}</b><p>{d.body.slice(0,130)}</p><small>{d.plannedFor?('موعد مخطط: '+new Date(d.plannedFor).toLocaleString('ar')):'غير مجدول'} · آخر تعديل: {new Date(d.updatedAt).toLocaleDateString('ar')}</small><label>موعد النشر المقترح<input type="datetime-local" value={d.plannedFor?new Date(new Date(d.plannedFor).getTime()-new Date(d.plannedFor).getTimezoneOffset()*60000).toISOString().slice(0,16):''} onChange={e=>void scheduleDraft(d.id,e.target.value)}/></label></div>):<Empty title="لا توجد عناصر في التقويم" text="أنشئ مسودات أولًا لتظهر هنا ضمن خطة المحتوى."/>}</div></>}
  {active==='التقارير'&&<><PageTitle title="التقارير" desc="ملخص قابل للتنزيل للبيانات التي استوردتها محليًا." action={<button className="primary" onClick={downloadReport}><Download size={16}/> تنزيل التقرير</button>}/><div className="stats">{[['عدد المنشورات',posts.length],['إجمالي التفاعل',engagement],['المسودات',drafts.length],['متوسط التفاعل',posts.length?Math.round(engagement/posts.length):0]].map(([l,v])=><article className="stat" key={String(l)}><div className="stat-top">{l}</div><strong>{v}</strong></article>)}</div><div className="panel"><h3>ملاحظات حول دقة التقرير</h3><p className="longtext">تعتمد النتائج على الحقول الموجودة في الملف المستورد فقط. إذا لم يتضمن الملف أعداد الإعجابات أو التعليقات أو المشاركات فستظهر قيمها صفرًا، ولا يعني ذلك عدم وجود تفاعل فعلي. لا تُعد هذه المؤشرات بيانات رسمية من Meta.</p></div></>}
  {active==='التكاملات'&&<><PageTitle title="التكاملات ومصادر البيانات" desc="أضف بياناتك بأمان، أو جهّز التكامل الرسمي عندما تتوفر إعداداته."/><Suspense fallback={<div className="panel" role="status">جارٍ تحميل التكاملات...</div>}><XPanel user={user}/><MastodonPanel user={user}/><FacebookPanel user={user}/></Suspense><div className="panel import-panel"><div className="upload-icon"><Upload size={23}/></div><div><h3>استيراد ملف بيانات</h3><p>يدعم التطبيق ملفات CSV وJSON. تبقى البيانات في تخزين المتصفح في هذه النسخة.</p><button className="primary" onClick={()=>fileRef.current?.click()}><Upload size={16}/> اختيار ملف</button><button className="outline" onClick={()=>setMessage('CSV: أعمدة مقترحة message أو text وcreated_time وpermalink_url وlikes وcomments وshares. JSON: مصفوفة من الكائنات التي تحتوي على message أو text.')}>عرض الصيغ المدعومة</button></div></div><input ref={fileRef} type="file" accept=".csv,.json,text/csv,application/json" hidden onChange={e=>{void importFile(e.target.files?.[0]);e.currentTarget.value='';}}/><div className="notice"><ShieldCheck size={18}/><div><b>تنبيه أمني</b><span>لا ترفع ملفات تحتوي على كلمات مرور أو رموز جلسات أو بيانات خاصة لا تحتاجها للتحليل. لا تضع مفاتيح سرية في الواجهة الأمامية.</span></div></div></>}
- {active==='الإعدادات'&&<><PageTitle title="الإعدادات" desc="إعدادات النسخة المحلية وإدارة بيانات مساحة العمل."/><div className="panel settings-panel"><h3>تسجيل الدخول والمزامنة السحابية</h3><p>أدخل بريدك الإلكتروني لإرسال رابط دخول آمن. لا نطلب كلمة مرور فيسبوك.</p>{user?<p>تم تسجيل الدخول: {user.email||user.id}. حالة السحابة: {cloudState}</p>:<><div className="settings-actions"><button className="primary" disabled={authBusy} onClick={()=>void sendGoogleLogin()}>{authBusy?'جارٍ التحويل...':'المتابعة باستخدام Google'}</button><input type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني"/><button className="outline" disabled={authBusy} onClick={()=>void sendMagicLink()}>{authBusy?'جارٍ الإرسال...':'إرسال رابط الدخول بالبريد'}</button></div><small className="muted">قد يتطلب تسجيل Google تفعيل مزوّد Google في إعدادات Supabase أولًا.</small></>}</div><div className="panel settings-panel"><h3>إدارة البيانات المحلية</h3><p>المسودات والمنشورات المستوردة محفوظة في تخزين المتصفح على هذا الجهاز فقط.</p><div className="settings-actions"><button className="outline" onClick={downloadReport}><Download size={15}/> تصدير نسخة احتياطية</button><button className="outline" onClick={()=>document.getElementById('restore-backup-input')?.click()}><Upload size={15}/> استعادة نسخة</button><button className="outline" onClick={exportPostsCSV}><Download size={15}/> تصدير المنشورات CSV</button><input id="restore-backup-input" type="file" accept="application/json,.json" hidden onChange={e=>{void restoreBackup(e.target.files?.[0]);e.currentTarget.value='';}}/><button className="outline danger" onClick={()=>{if(confirm('هل تريد حذف جميع المنشورات المستوردة؟'))setPosts([]);}}><Trash2 size={15}/> حذف المنشورات المستوردة</button><button className="outline danger" onClick={()=>{if(confirm('هل تريد حذف جميع المسودات؟'))setDrafts([]);}}><Trash2 size={15}/> حذف المسودات</button></div></div><div className="panel settings-panel"><h3>حالة الربط</h3><p>Supabase متصل عند تسجيل الدخول. يتطلب تشغيل مساعد الذكاء الاصطناعي ضبط OPENAI_API_KEY في أسرار Edge Functions. تكامل Meta ينتظر إعداد تطبيق OAuth وموافقات الصلاحيات.</p><span className="status">وضع محلي تجريبي</span></div></>}
- <footer>© 2026 NASSER SOCIAL AI <span>مصمم لإدارة المحتوى بمسؤولية وخصوصية</span></footer></main><AssistantDock user={user} onLogin={()=>go('الإعدادات')}/></div>
+ {active==='الإعدادات'&&<><PageTitle title="الإعدادات" desc="إعدادات النسخة المحلية وإدارة بيانات مساحة العمل."/><div className="panel settings-panel"><h3>تسجيل الدخول والمزامنة السحابية</h3><p>أدخل بريدك الإلكتروني لإرسال رابط دخول آمن. لا نطلب كلمة مرور فيسبوك.</p>{user?<p>تم تسجيل الدخول: {user.email||user.id}. حالة السحابة: {cloudState}</p>:<><div className="settings-actions"><button className="primary" disabled={authBusy} onClick={()=>void sendGoogleLogin()}>{authBusy?'جارٍ التحويل...':'المتابعة باستخدام Google'}</button><input type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني"/><button className="outline" disabled={authBusy} onClick={()=>void sendMagicLink()}>{authBusy?'جارٍ الإرسال...':'إرسال رابط الدخول بالبريد'}</button></div><small className="muted">قد يتطلب تسجيل Google تفعيل مزوّد Google في إعدادات Supabase أولًا.</small></>}</div><div className="panel settings-panel"><h3>إدارة البيانات المحلية</h3><p>المسودات والمنشورات المستوردة محفوظة في تخزين المتصفح على هذا الجهاز فقط.</p><div className="settings-actions"><button className="outline" onClick={downloadReport}><Download size={15}/> تصدير نسخة احتياطية</button><button className="outline" onClick={()=>document.getElementById('restore-backup-input')?.click()}><Upload size={15}/> استعادة نسخة</button><button className="outline" onClick={exportPostsCSV}><Download size={15}/> تصدير المنشورات CSV</button><input id="restore-backup-input" type="file" accept="application/json,.json" hidden onChange={e=>{void restoreBackup(e.target.files?.[0]);e.currentTarget.value='';}}/><button className="outline danger" onClick={()=>{if(confirm('هل تريد حذف جميع المنشورات المستوردة؟'))setPosts([]);}}><Trash2 size={15}/> حذف المنشورات المستوردة</button><button className="outline danger" onClick={()=>{if(confirm('هل تريد حذف جميع المسودات؟'))setDrafts([]);}}><Trash2 size={15}/> حذف المسودات</button></div></div><div className="panel settings-panel"><h3>حالة الربط</h3><p>المساعد المحلي يعمل دون مفتاح API أو رصيد، وتبقى معالجة النصوص على جهازك. تكامل Meta ينتظر إعداد تطبيق OAuth وموافقات الصلاحيات.</p><span className="status">وضع محلي تجريبي</span></div></>}
+ <footer>© 2026 NASSER SOCIAL AI <span>مصمم لإدارة المحتوى بمسؤولية وخصوصية</span></footer></main><AssistantDock user={user}/></div>
 }
 
 type AssistantMessage = { role: 'assistant' | 'user'; content: string };
-function AssistantDock({user,onLogin}:{user:User|null;onLogin:()=>void}) {
+function AssistantDock({user}:{user:User|null}) {
  const [open,setOpen]=useState(false);
  const [input,setInput]=useState('');
  const [busy,setBusy]=useState(false);
  const [notice,setNotice]=useState('');
- const [messages,setMessages]=useState<AssistantMessage[]>([{role:'assistant',content:'مرحبًا! أنا مساعد Nasser Social AI. أستطيع مساعدتك في التخطيط للمحتوى، وصياغة المنشورات، وتحليل الأفكار، وتحسين حضورك الرقمي. ما الذي نعمل عليه اليوم؟'}]);
+ const [messages,setMessages]=useState<AssistantMessage[]>([{role:'assistant',content:'مرحبًا! أنا مساعد Nasser المحلي. أساعدك بقوالب المحتوى والأفكار والخطط والمراجعة الأساسية، دون مفتاح API أو إرسال نصوصك إلى خدمة خارجية.'}]);
  const endRef=useRef<HTMLDivElement|null>(null);
  useEffect(()=>{if(open)endRef.current?.scrollIntoView({behavior:'smooth',block:'end'});},[messages,busy,open]);
- async function sendMessage(event:FormEvent<HTMLFormElement>){
+ function sendMessage(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   const prompt=input.trim();
   if(!prompt||busy)return;
-  if(!user){setNotice('سجّل الدخول أولًا لاستخدام المساعد.');return;}
-  const history=messages.slice(-10).map(item=>({role:item.role,content:item.content}));
-  setMessages(prev=>[...prev,{role:'user',content:prompt}]);
+  const reply=localChatReply(prompt);
+  setMessages(prev=>[...prev,{role:'user',content:prompt},{role:'assistant',content:reply}]);
   setInput('');
   setNotice('');
-  setBusy(true);
-  try{
-   const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task:'chat',content:prompt,history}});
-   if(error||data?.error){
-    const code=data?.error;
-    const explanation=code==='openai_key_missing'?'خدمة الذكاء الاصطناعي لم تُفعّل بعد على الخادم. يلزم إعداد مفتاح الخدمة في أسرار Supabase.':code==='openai_rate_limited'?'الخدمة مشغولة أو وصلت إلى حد الطلبات مؤقتًا. حاول لاحقًا.':code==='authentication_required'||code==='invalid_session'?'انتهت جلسة الدخول. سجّل الدخول مجددًا.':'تعذر الاتصال بالمساعد. تحقق من إعداد الخدمة ثم أعد المحاولة.';
-    setMessages(prev=>[...prev,{role:'assistant',content:explanation}]);
-   }else{
-    setMessages(prev=>[...prev,{role:'assistant',content:String(data?.result||'لم يصل رد صالح من المساعد.')}]);
-   }
-  }catch{
-   setMessages(prev=>[...prev,{role:'assistant',content:'حدث خطأ في الاتصال. تحقق من الإنترنت ثم أعد المحاولة.'}]);
-  }finally{setBusy(false);}
+  setBusy(false);
  }
  return <div className="assistant-dock">
   {open&&<section className="assistant-window" role="dialog" aria-label="مساعد Nasser Social AI">
    <div className="assistant-head">
-    <div className="assistant-identity"><span className="assistant-avatar"><Bot size={21}/></span><div><b>مساعد Nasser AI</b><small>{user?'جلسة آمنة':'يلزم تسجيل الدخول'}</small></div></div>
+    <div className="assistant-identity"><span className="assistant-avatar"><Bot size={21}/></span><div><b>مساعد Nasser المحلي</b><small>{user?'مسجّل الدخول':'وضع محلي — دون تسجيل دخول'}</small></div></div>
     <button className="assistant-close" type="button" aria-label="إغلاق المساعد" onClick={()=>setOpen(false)}><X size={18}/></button>
    </div>
-   <div className="assistant-intro"><Sparkles size={15}/> مساعد للمحتوى والتخطيط والتحليل — لا ينشر أو يغيّر إعدادات حساباتك.</div>
+   <div className="assistant-intro"><Sparkles size={15}/> يعمل محليًا دون مفتاح API — لا ينشر ولا يغيّر إعدادات حساباتك.</div>
    <div className="assistant-messages" aria-live="polite">
     {messages.map((item,index)=><div className={`assistant-message ${item.role}`} key={index}><span>{item.content}</span></div>)}
-    {busy&&<div className="assistant-message assistant"><span className="assistant-thinking"><LoaderCircle size={15}/> أفكر في طلبك...</span></div>}
+    {busy&&<div className="assistant-message assistant"><span className="assistant-thinking"><LoaderCircle size={15}/> جارٍ التحضير...</span></div>}
     <div ref={endRef}/>
    </div>
-   {!user&&<button className="assistant-login" type="button" onClick={onLogin}>تسجيل الدخول لتفعيل المحادثة</button>}
    {notice&&<div className="assistant-notice">{notice}</div>}
    <form className="assistant-composer" onSubmit={sendMessage}>
-    <textarea value={input} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(!busy&&user)event.currentTarget.form?.requestSubmit();}}} placeholder={user?'اكتب سؤالك أو فكرتك هنا...':'سجّل الدخول أولًا'} rows={2} maxLength={2000} disabled={!user||busy}/>
-    <button type="submit" aria-label="إرسال الرسالة" disabled={!user||busy||!input.trim()}><Send size={17}/></button>
+    <textarea value={input} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();event.currentTarget.form?.requestSubmit();}}} placeholder="اكتب طلبك هنا..." rows={2} maxLength={2000}/>
+    <button type="submit" aria-label="إرسال الرسالة" disabled={!input.trim()}><Send size={17}/></button>
    </form>
-   <div className="assistant-footnote">قد تحتاج المعلومات المهمة إلى تحقق. راجع الرد قبل استخدامه.</div>
+   <div className="assistant-footnote">مساعد محلي قائم على قواعد وقوالب، وليس نموذجًا توليديًا. تحقق من المعلومات قبل النشر.</div>
   </section>}
   <button className={`assistant-launch ${open?'is-open':''}`} type="button" onClick={()=>setOpen(value=>!value)} aria-expanded={open} aria-label={open?'إغلاق المساعد الذكي':'فتح المساعد الذكي'}>
-   {open?<X size={20}/>:<Bot size={21}/>}<span>{open?'إغلاق':'المساعد الذكي'}</span>
+   {open?<X size={20}/>:<Bot size={21}/>}<span>{open?'إغلاق':'المساعد المحلي'}</span>
   </button>
  </div>;
 }
