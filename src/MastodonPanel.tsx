@@ -311,38 +311,6 @@ export default function MastodonPanel({ user }: { user: User | null }) {
       {notificationsScopeMissing && <div className="notice" role="status">
         <div><b>إذن الإشعارات غير متاح حاليًا</b><span>حسابك متصل، لكن إذن read:notifications غير موجود في التفويض الحالي. اضغط «تجديد صلاحيات Mastodon» وأكمل الموافقة في موقع Mastodon؛ لن يتم ذلك تلقائيًا.</span></div>
       </div>}
-      <section className="panel" aria-label="تحليلات Mastodon" style={{ marginBottom: 14 }}>
-        <div className="panel-head">
-          <div><h4>تحليلات الحساب</h4><p>مؤشرات المنشورات العشرة الأخيرة التي جرى تحميلها فقط، وليست إحصاءات الحساب الكاملة.</p></div>
-          <span className="tag">بيانات مباشرة</span>
-        </div>
-        <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', marginTop: 14, marginBottom: 10 }}>
-          <div className="stat"><div className="stat-top">منشورات محمّلة</div><strong>{posts.length}</strong><small>ضمن آخر قائمة تم جلبها</small></div>
-          <div className="stat"><div className="stat-top">الإعجابات</div><strong>{analytics.totalFavourites.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
-          <div className="stat"><div className="stat-top">إعادات النشر</div><strong>{analytics.totalReblogs.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
-          <div className="stat"><div className="stat-top">الردود</div><strong>{analytics.totalReplies.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
-          <div className="stat"><div className="stat-top">إجمالي التفاعلات</div><strong>{analytics.interactions.toLocaleString('ar')}</strong><small>مجموع المؤشرات الثلاثة</small></div>
-        </div>
-        {analytics.topPost && <div className="post-row">
-          <b>الأعلى تفاعلًا ضمن القائمة</b>
-          <p>{analytics.topPost.content || 'منشور بدون نص'}</p>
-          <small>{(analytics.topPost.replies_count + analytics.topPost.favourites_count + analytics.topPost.reblogs_count).toLocaleString('ar')} تفاعل · لا يشمل بيانات خارج القائمة المحمّلة</small>
-          {analytics.topPost.url && <p><a href={analytics.topPost.url} target="_blank" rel="noreferrer">فتح المنشور</a></p>}
-        </div>}
-      </section>
-      <section className="panel" aria-label="سجل عمليات Mastodon" style={{ marginBottom: 14 }}>
-        <div className="panel-head">
-          <div><h4>سجل العمليات</h4><p>آخر 50 حدثًا على هذا الجهاز. لا يُحفظ نص المنشور أو رمز الدخول.</p></div>
-          <button className="outline" disabled={!activityLog.length} onClick={() => {
-            if (window.confirm('هل تريد مسح سجل العمليات المحلي؟')) setActivityLog([]);
-          }}>مسح السجل</button>
-        </div>
-        {activityLog.length === 0
-          ? <p className="muted" style={{ marginTop: 12 }}>لا توجد عمليات مسجلة بعد.</p>
-          : activityLog.slice(0, 12).map(event => <div className="post-row" key={event.id}>
-              <p>{event.label}</p>
-              <small>{new Date(event.at).toLocaleString()}</small>
-            </div>)}
       </section>
       <div>
         <h4>المنشورات الأخيرة</h4>
@@ -387,5 +355,37 @@ export default function MastodonPanel({ user }: { user: User | null }) {
         </div>}
       </div>
     </div>}
+      <section className="panel" aria-label="تحليلات Mastodon" style={{ marginBottom: 14 }}>
+        <div className="panel-head">
+          <div><h4>تحليلات الحساب</h4><p>مؤشرات المنشورات العشرة الأخيرة التي جرى تحميلها فقط، وليست إحصاءات الحساب الكاملة.</p></div>
+          <span className="tag">بيانات مباشرة</span>
+        </div>
+        <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', marginTop: 14, marginBottom: 10 }}>
+          <div className="stat"><div className="stat-top">منشورات محمّلة</div><strong>{posts.length}</strong><small>ضمن آخر قائمة تم جلبها</small></div>
+          <div className="stat"><div className="stat-top">الإعجابات</div><strong>{analytics.totalFavourites.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
+          <div className="stat"><div className="stat-top">إعادات النشر</div><strong>{analytics.totalReblogs.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
+          <div className="stat"><div className="stat-top">الردود</div><strong>{analytics.totalReplies.toLocaleString('ar')}</strong><small>على المنشورات المحمّلة</small></div>
+          <div className="stat"><div className="stat-top">إجمالي التفاعلات</div><strong>{analytics.interactions.toLocaleString('ar')}</strong><small>مجموع المؤشرات الثلاثة</small></div>
+        </div>
+        {analytics.topPost && <div className="post-row">
+          <b>الأعلى تفاعلًا ضمن القائمة</b>
+          <p>{analytics.topPost.content || 'منشور بدون نص'}</p>
+          <small>{(analytics.topPost.replies_count + analytics.topPost.favourites_count + analytics.topPost.reblogs_count).toLocaleString('ar')} تفاعل · لا يشمل بيانات خارج القائمة المحمّلة</small>
+          {analytics.topPost.url && <p><a href={analytics.topPost.url} target="_blank" rel="noreferrer">فتح المنشور</a></p>}
+        </div>}
+      </section>
+      <section className="panel" aria-label="سجل عمليات Mastodon" style={{ marginBottom: 14 }}>
+        <div className="panel-head">
+          <div><h4>سجل العمليات</h4><p>آخر 50 حدثًا على هذا الجهاز. لا يُحفظ نص المنشور أو رمز الدخول.</p></div>
+          <button className="outline" disabled={!activityLog.length} onClick={() => {
+            if (window.confirm('هل تريد مسح سجل العمليات المحلي؟')) setActivityLog([]);
+          }}>مسح السجل</button>
+        </div>
+        {activityLog.length === 0
+          ? <p className="muted" style={{ marginTop: 12 }}>لا توجد عمليات مسجلة بعد.</p>
+          : activityLog.slice(0, 12).map(event => <div className="post-row" key={event.id}>
+              <p>{event.label}</p>
+              <small>{new Date(event.at).toLocaleString()}</small>
+            </div>)}
   </section>;
 }
