@@ -16,6 +16,7 @@ const META_GRAPH_VERSION = Deno.env.get("META_GRAPH_API_VERSION") ?? "v27.0";
 const ALLOWED_MASTODON_HOSTS = new Set((Deno.env.get("MASTODON_ALLOWED_INSTANCES") ?? "mastodon.social").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean));
 const ALLOWED_APP_ORIGINS = new Set([
   "https://nasser-social-ai.vercel.app",
+  "https://nasser-social-ai-git-feat-reports-and-adkar-rec-616f49-nasar721.vercel.app",
   "https://nasser-social-ai-git-feat-safe-multiplatform-scheduler-nasar721.vercel.app",
 ]);
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", {

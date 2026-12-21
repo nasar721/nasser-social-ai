@@ -42,5 +42,8 @@ jobs:
       - name: Type-check scheduled publishing Edge Function
         run: deno check supabase/functions/social-scheduler/index.ts
 
+      - name: Type-check authenticated reporting Edge Function
+        run: deno check supabase/functions/social-reports/index.ts
+
       - name: Verify TypeScript and Vite production build
         run: npm run build
