@@ -8,6 +8,14 @@ type Metric = { total: number; values?: { value: number; end_time: string }[] };
 type MetaPage = { id: string; name: string; status: string; metrics?: Record<string, Metric> };
 type MetaResult = { days: number; pages: MetaPage[]; summary: { post_engagements: number; new_follows: number; unfollows: number } };
 type QueuePost = { id: string; provider: string; content: string; scheduled_at: string; published_at?: string | null; status: string; permalink?: string | null; error_code?: string | null };
+type AdkarRow = { status: string; created_at?: string; scheduled_at?: string; published_at?: string | null; http_status?: number | null; error_code?: string | null; provider_post_id?: string | null; permalink?: string | null };
+type AdkarReport = {
+  meta: AdkarRow[];
+  facebook: AdkarRow[];
+  x: { settings: { enabled: boolean; schedule_time: string; timezone: string; paused_reason?: string | null } | null; recent: AdkarRow[] };
+  mastodon: { config: { enabled: boolean; timezone: string; interval_minutes: number } | null; counts: Record<string, number>; recent: AdkarRow[] } | null;
+  errors?: { meta?: boolean; facebook?: boolean; x?: boolean; mastodon?: boolean };
+};
 type Props = { user: User | null; posts: ImportedPost[]; draftsCount: number };
 
 const fmt = (n: number) => new Intl.NumberFormat("ar").format(Number.isFinite(n) ? n : 0);
@@ -24,6 +32,8 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
   const [days, setDays] = useState(28);
   const [meta, setMeta] = useState<MetaResult | null>(null);
   const [queue, setQueue] = useState<QueuePost[]>([]);
+  const [adkar, setAdkar] = useState<AdkarReport | null>(null);
+  const [adkarError, setAdkarError] = useState("");
   const [metaError, setMetaError] = useState("");
   const [queueError, setQueueError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,16 +41,18 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
 
   const refresh = useCallback(async () => {
     if (!user) {
-      setMeta(null); setQueue([]);
+      setMeta(null); setQueue([]); setAdkar(null);
       setMetaError("سجّل الدخول لعرض تحليلات الصفحات وسجل الجدولة.");
+      setAdkarError("سجّل الدخول لعرض سجل الأذكار التلقائي.");
       setQueueError("");
       return;
     }
     setBusy(true); setMetaError(""); setQueueError("");
     try {
-      const [m, q] = await Promise.all([
+      const [m, q, a] = await Promise.all([
         supabase.functions.invoke("meta-insights", { body: { days: days || 90 } }),
         supabase.functions.invoke("social-scheduler", { body: { action: "list" } }),
+        supabase.functions.invoke("social-reports", { body: {} }),
       ]);
       if (m.error || m.data?.error || !Array.isArray(m.data?.pages) || !m.data?.summary) {
         setMeta(null); setMetaError("تعذر تحميل مؤشرات Meta الرسمية. تحقق من ربط الصفحة وإذن read_insights.");
@@ -48,6 +60,8 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       if (q.error || q.data?.error || !Array.isArray(q.data?.posts)) {
         setQueue([]); setQueueError("تعذر تحميل سجل النشر المجدول.");
       } else setQueue(q.data.posts as QueuePost[]);
+      if (a.error || a.data?.error) { setAdkar(null); setAdkarError("خدمة تقارير الأذكار غير منشورة أو تعذر تحميلها."); }
+      else { setAdkar(a.data as AdkarReport); setAdkarError(""); }
       setUpdatedAt(new Date().toISOString());
     } catch {
       setMetaError("حدث خطأ أثناء تحديث التقرير.");
@@ -84,6 +98,7 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       else for (const [key, value] of Object.entries(page.metrics || {})) rows.push(["Meta رسمي", page.name, "", key, value.total, ""]);
     }
     for (const p of queue) rows.push(["سجل جدولة", provider(p.provider), p.published_at || p.scheduled_at, labels[p.status] || p.status, "", p.permalink || ""]);
+    for (const [platform, items] of [["X أذكار", adkar?.x.recent || []], ["Facebook أذكار", adkar?.facebook || []], ["Meta أذكار", adkar?.meta || []], ["Mastodon أذكار", adkar?.mastodon?.recent || []]] as [string, AdkarRow[]][]) for (const item of items) rows.push(["سجل أذكار", platform, item.published_at || item.scheduled_at || item.created_at || "", labels[item.status] || item.status, item.http_status || "", item.permalink || ""]);
     const blob = new Blob(["\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob); const a = document.createElement("a");
     a.href = url; a.download = "nasser-social-ai-report.csv"; a.click();
@@ -135,6 +150,13 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       {p.permalink && <a href={p.permalink} target="_blank" rel="noreferrer">فتح المنشور المؤكد</a>}
     </article>)}</div></div> : <div className="panel"><p className="muted">لا توجد سجلات جدولة ظاهرة.</p></div>}
 
+    <div className="section-title subhead"><div><h2>تقارير الأذكار التلقائية</h2><p>حالة المهام وسجلات الاستجابة لكل منصة، دون إعادة إرسال أي منشور.</p></div><span className="tag">مراقبة فقط</span></div>
+    {adkarError ? <div className="notice"><ShieldCheck size={18}/><div><b>تعذر تحميل سجل الأذكار</b><span>{adkarError}</span></div></div> : adkar ? <div className="stats">
+      <article className="stat"><div className="stat-top">X</div><strong>{adkar.x.settings?.enabled ? "مفعّل" : "غير مفعّل"}</strong><small>{adkar.x.settings ? adkar.x.settings.schedule_time + " · " + adkar.x.settings.timezone : "لا توجد إعدادات"}</small><small>منشور: {fmt(adkar.x.recent.filter(x => x.status === "published").length)} · غير مؤكد: {fmt(adkar.x.recent.filter(x => x.status === "ambiguous").length)}</small></article>
+      <article className="stat"><div className="stat-top">Mastodon</div><strong>{adkar.mastodon?.config?.enabled ? "مفعّل" : "غير مفعّل"}</strong><small>{adkar.mastodon?.config ? "كل " + fmt(adkar.mastodon.config.interval_minutes) + " دقيقة" : "لا توجد إعدادات"}</small><small>منشور: {fmt(adkar.mastodon?.counts?.published || 0)} · معلّق: {fmt(adkar.mastodon?.counts?.queued || 0)}</small></article>
+      <article className="stat"><div className="stat-top">Facebook</div><strong>{fmt(adkar.facebook.filter(x => x.status === "published").length)} منشور</strong><small>فشل: {fmt(adkar.facebook.filter(x => x.status === "failed").length)} · غير مؤكد: {fmt(adkar.facebook.filter(x => x.status === "ambiguous").length)}</small></article>
+      <article className="stat"><div className="stat-top">Meta Pages</div><strong>{fmt(adkar.meta.filter(x => x.status === "published").length)} منشور</strong><small>جارٍ: {fmt(adkar.meta.filter(x => x.status === "publishing").length)} · غير مؤكد: {fmt(adkar.meta.filter(x => x.status === "ambiguous").length)}</small></article>
+    </div> : <p className="muted">جارٍ تحميل تقارير الأذكار...</p>}
     <div className="notice"><ShieldCheck size={18}/><div><b>مصادر البيانات وحدود الدقة</b><span>بيانات الاستيراد محلية وقد تكون ناقصة. تحليلات Meta رسمية للصفحات المتصلة فقط. حالة النشر لا تُعد مؤكدة إلا عند وجود سجل استجابة ناجح ومعرّف منشور؛ النتائج غير المؤكدة تحتاج مراجعة ولا يعاد إرسالها تلقائيًا.</span></div></div>
   </section>;
 }
