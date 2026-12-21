@@ -6,6 +6,7 @@ const SERVICE_KEY = secretMap ? JSON.parse(secretMap)["default"] : Deno.env.get(
 const X_CLIENT_ID = Deno.env.get("X_CLIENT_ID");
 const X_CLIENT_SECRET = Deno.env.get("X_CLIENT_SECRET");
 const META_GRAPH_VERSION = Deno.env.get("META_GRAPH_API_VERSION") ?? "v27.0";
+const ALLOWED_MASTODON_HOSTS = new Set((Deno.env.get("MASTODON_ALLOWED_INSTANCES") ?? "mastodon.social").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean));
 const APP_ORIGIN = "https://nasser-social-ai.vercel.app";
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -38,7 +39,7 @@ function validMastodonInstance(value: unknown): value is string {
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && !url.port &&
-      url.pathname === "/" && !url.search && !url.hash &&
+      url.pathname === "/" && !url.search && !url.hash && ALLOWED_MASTODON_HOSTS.has(url.hostname.toLowerCase()) &&
       /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(url.hostname) && !url.hostname.includes("..");
   } catch { return false; }
 }
@@ -204,7 +205,7 @@ async function runDue() {
 
   const { data: due, error } = await admin.from("scheduled_social_posts")
     .select("*").eq("status", "queued").lte("scheduled_at", now)
-    .order("scheduled_at", { ascending: true }).limit(20);
+    .order("scheduled_at", { ascending: true }).limit(1);
   if (error) return { error: "queue_unavailable", processed: 0 };
 
   let published = 0, failed = 0, ambiguous = 0, skipped = 0;
@@ -284,6 +285,10 @@ Deno.serve(async (req: Request) => {
     if (account.provider === "meta" && account.account_kind !== "page") {
       return json(req, { error: "meta_page_required" }, 400);
     }
+    const { count: queuedCount, error: countError } = await admin.from("scheduled_social_posts")
+      .select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", "queued");
+    if (countError) return json(req, { error: "schedule_capacity_check_failed" }, 500);
+    if ((queuedCount ?? 0) >= 100) return json(req, { error: "schedule_queue_limit_reached" }, 429);
     const { data, error } = await admin.from("scheduled_social_posts").insert({
       user_id: user.id, social_account_id: accountId, provider: account.provider,
       content, visibility: account.provider === "mastodon" ? visibility : "unlisted",
