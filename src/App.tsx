@@ -199,7 +199,7 @@ function AssistantDock({user,onLogin}:{user:User|null;onLogin:()=>void}) {
    {!user&&<button className="assistant-login" type="button" onClick={onLogin}>تسجيل الدخول لتفعيل المحادثة</button>}
    {notice&&<div className="assistant-notice">{notice}</div>}
    <form className="assistant-composer" onSubmit={sendMessage}>
-    <textarea value={input} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(!busy&&user)void sendMessage(event as unknown as FormEvent<HTMLFormElement>);}}} placeholder={user?'اكتب سؤالك أو فكرتك هنا...':'سجّل الدخول أولًا'} rows={2} maxLength={2000} disabled={!user||busy}/>
+    <textarea value={input} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(!busy&&user)event.currentTarget.form?.requestSubmit();}}} placeholder={user?'اكتب سؤالك أو فكرتك هنا...':'سجّل الدخول أولًا'} rows={2} maxLength={2000} disabled={!user||busy}/>
     <button type="submit" aria-label="إرسال الرسالة" disabled={!user||busy||!input.trim()}><Send size={17}/></button>
    </form>
    <div className="assistant-footnote">قد تحتاج المعلومات المهمة إلى تحقق. راجع الرد قبل استخدامه.</div>
