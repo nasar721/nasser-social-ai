@@ -9,7 +9,7 @@ const CLIENT_ID = Deno.env.get("MASTODON_CLIENT_ID");
 const CLIENT_SECRET = Deno.env.get("MASTODON_CLIENT_SECRET");
 const REDIRECT_URI = Deno.env.get("MASTODON_REDIRECT_URI") ??
   `${SUPABASE_URL}/functions/v1/mastodon-oauth/callback`;
-const SCOPES = "read:accounts read:statuses write:statuses write:media";
+const SCOPES = "read:accounts read:statuses read:notifications write:statuses write:media";
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -208,6 +208,94 @@ Deno.serve(async (req: Request) => {
       .eq("provider", "mastodon");
     if (error) return json({ error: "status_unavailable" }, 500);
     return json({ accounts: data ?? [] });
+  }
+
+  if (body.action === "profile") {
+    const accountId = typeof body.account_id === "string" ? body.account_id : "";
+    if (!accountId) return json({ error: "account_id_required" }, 400);
+
+    const { data: account, error: accountError } = await admin.from("social_accounts")
+      .select("id, external_account_id")
+      .eq("id", accountId).eq("user_id", user.id).eq("provider", "mastodon")
+      .eq("connection_status", "connected").maybeSingle();
+    if (accountError || !account) return json({ error: "account_not_found" }, 404);
+
+    const { data: credential, error: credentialError } = await admin.from("mastodon_credentials")
+      .select("instance_url, access_token")
+      .eq("social_account_id", accountId).eq("user_id", user.id).maybeSingle();
+    if (credentialError || !credential) return json({ error: "credentials_not_found" }, 404);
+
+    const response = await fetch(`${credential.instance_url}/api/v1/accounts/verify_credentials`, {
+      headers: { Authorization: `Bearer ${credential.access_token}` },
+    });
+    if (!response.ok) return json({ error: "mastodon_profile_unavailable" }, 502);
+    const profile = await response.json();
+    return json({ profile: {
+      id: String(profile.id),
+      username: String(profile.username ?? ""),
+      acct: String(profile.acct ?? profile.username ?? ""),
+      display_name: String(profile.display_name || profile.username || "Mastodon"),
+      avatar: typeof profile.avatar === "string" ? profile.avatar : null,
+      avatar_static: typeof profile.avatar_static === "string" ? profile.avatar_static : null,
+      url: typeof profile.url === "string" ? profile.url : null,
+    }});
+  }
+
+  if (["statuses", "notifications", "publish"].includes(String(body.action))) {
+    const accountId = typeof body.account_id === "string" ? body.account_id : "";
+    if (!accountId) return json({ error: "account_id_required" }, 400);
+    const { data: account } = await admin.from("social_accounts")
+      .select("id, external_account_id")
+      .eq("id", accountId).eq("user_id", user.id).eq("provider", "mastodon")
+      .eq("connection_status", "connected").maybeSingle();
+    if (!account) return json({ error: "account_not_found" }, 404);
+    const { data: credential } = await admin.from("mastodon_credentials")
+      .select("instance_url, access_token, scopes").eq("social_account_id", accountId)
+      .eq("user_id", user.id).maybeSingle();
+    if (!credential) return json({ error: "credentials_not_found" }, 404);
+    if (body.action === "notifications" &&
+      !(Array.isArray(credential.scopes) && credential.scopes.includes("read:notifications"))) {
+      return json({ error: "notification_scope_missing", required_scope: "read:notifications" }, 403);
+    }
+
+    const headers = { Authorization: `Bearer ${credential.access_token}` };
+    if (body.action === "publish") {
+      const statusText = typeof body.status === "string" ? body.status.trim() : "";
+      if (!statusText || statusText.length > 5000) return json({ error: "invalid_status_text" }, 400);
+      const published = await fetch(`${credential.instance_url}/api/v1/statuses`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ status: statusText, visibility: "public" }),
+      });
+      const result = await published.json().catch(() => ({}));
+      if (!published.ok) return json({ error: "publish_failed", details: result?.error ?? "Mastodon rejected the post" }, 502);
+      return json({ success: true, status: {
+        id: String(result.id), url: typeof result.url === "string" ? result.url : null,
+        content: typeof result.content === "string" ? result.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : statusText,
+        created_at: result.created_at ?? null
+      }});
+    }
+
+    const endpoint = body.action === "statuses"
+      ? `/api/v1/accounts/${encodeURIComponent(account.external_account_id)}/statuses?limit=10&exclude_reblogs=true`
+      : "/api/v1/notifications?limit=10";
+    const response = await fetch(`${credential.instance_url}${endpoint}`, { headers });
+    const result = await response.json().catch(() => []);
+    if (!response.ok || !Array.isArray(result)) return json({ error: "mastodon_read_failed" }, 502);
+    if (body.action === "statuses") return json({ statuses: result.map((item: any) => ({
+      id: String(item.id), content: String(item.content ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
+      created_at: item.created_at ?? null, url: item.url ?? null,
+      replies_count: Number(item.replies_count ?? 0), favourites_count: Number(item.favourites_count ?? 0),
+      reblogs_count: Number(item.reblogs_count ?? 0)
+    }))});
+    return json({ notifications: result.map((item: any) => ({
+      id: String(item.id), type: String(item.type ?? "unknown"), created_at: item.created_at ?? null,
+      account: { acct: String(item.account?.acct ?? ""), display_name: String(item.account?.display_name || item.account?.username || "") },
+      status: item.status ? {
+        content: String(item.status.content ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
+        url: item.status.url ?? null
+      } : null
+    }))});
   }
 
   if (body.action === "disconnect") {
