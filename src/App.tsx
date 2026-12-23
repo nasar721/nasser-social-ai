@@ -197,11 +197,11 @@ function AssistantDock({user,open,onOpenChange}:{user:User|null;open:boolean;onO
   }finally{
    setBusy(false);
   }
- }}
+ }
  return <div className="assistant-dock">
   {open&&<section className="assistant-window" role="dialog" aria-label="مساعد Nasser Social AI">
    <div className="assistant-head">
-    <div className="assistant-identity"><span className="assistant-avatar"><Bot size={21}/></span><div><b>مساعد Nasser الذكي</b><small>{user?'مسجّل الدخول':'وضع محلي — دون تسجيل دخول'}</small></div></div>
+    <div className="assistant-identity"><span className="assistant-avatar"><Bot size={21}/></span><div><b>مساعد Nasser الذكي</b><small>{user?'مسجّل الدخول — OpenAI عبر Supabase':'وضع محلي — دون تسجيل دخول'}</small></div></div>
     <div className="assistant-head-actions"><button className="assistant-close" type="button" aria-label="مسح سجل المحادثة" title="مسح سجل المحادثة" onClick={()=>{if(window.confirm('هل تريد مسح سجل المساعد المحفوظ على هذا الجهاز؟')){setMessages([{role:'assistant',content:'بدأنا محادثة جديدة. كيف أساعدك في إعداد المحتوى؟'}]);setNotice('تم مسح سجل المحادثة من هذا الجهاز.');}}}><Trash2 size={16}/></button><button className="assistant-close" type="button" aria-label="إغلاق المساعد" onClick={()=>onOpenChange(false)}><X size={18}/></button></div>
    </div>
    <div className="assistant-intro"><Sparkles size={15}/> {user?'يرسل طلبات المحادثة إلى OpenAI عبر Supabase. لا ينشر ولا يغيّر إعدادات حساباتك.':'الوضع المحلي متاح؛ سجّل الدخول لتفعيل OpenAI. لا ينشر ولا يغيّر إعدادات حساباتك.'}</div>
@@ -219,7 +219,7 @@ function AssistantDock({user,open,onOpenChange}:{user:User|null;open:boolean;onO
    <div className="assistant-footnote">عند نجاح الاتصال: ردود توليدية عبر OpenAI. عند تعذّره: رد محلي بديل موضّح. راجع المعلومات قبل النشر.</div>
   </section>}
   <button className={`assistant-launch ${open?'is-open':''}`} type="button" onClick={()=>onOpenChange(!open)} aria-expanded={open} aria-label={open?'إغلاق المساعد الذكي':'فتح المساعد الذكي'}>
-   {open?<X size={20}/>:<Bot size={21}/>}<span>{open?'إغلاق':'المساعد المحلي'}</span>
+   {open?<X size={20}/>:<Bot size={21}/>}<span>{open?'إغلاق':'المساعد الذكي'}</span>
   </button>
  </div>;
 }
