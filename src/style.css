@@ -268,3 +268,14 @@ footer{padding-top:30px;color:#8993a2}
 .sentiment-list{display:grid;gap:10px;margin-top:15px}
 .sentiment-list>div{display:flex;align-items:center;justify-content:space-between;padding:12px 13px;border-radius:10px;background:#faf8f3;border:1px solid #eee7dc}
 .sentiment-list span{font-size:10px;color:#647187}.sentiment-list b{font-size:17px;color:#9a713c}
+
+
+/* Reporting trend and data-quality visualizations */
+.report-trend{display:grid;gap:12px;margin-top:18px}
+.report-trend-row{display:grid;grid-template-columns:86px minmax(60px,1fr) 72px 76px;align-items:center;gap:10px}
+.report-trend-row>span{font-size:10px;color:#647187}
+.report-trend-row>b{font-size:11px;color:#344258;text-align:left}
+.report-trend-row>small{font-size:9px;color:#8993a2;text-align:left}
+.report-trend-track{height:10px;border-radius:20px;background:#f1f2f5;overflow:hidden}
+.report-trend-track i{display:block;height:100%;min-width:2px;border-radius:20px;background:linear-gradient(90deg,#c49a55,#c52f3a)}
+@media(max-width:520px){.report-trend-row{grid-template-columns:64px minmax(45px,1fr) 54px 62px;gap:6px}.report-trend-row>span,.report-trend-row>small{font-size:8px}.report-trend-row>b{font-size:9px}}
