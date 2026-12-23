@@ -71,7 +71,7 @@ function parseCSV(text: string): Post[] {
     const comments = metric(['comment', 'تعليق']);
     const shares = metric(['share', 'مشاركة']);
     const metrics = Object.fromEntries(Object.entries({ likes, comments, shares }).filter((entry): entry is [string, number] => entry[1] !== undefined));
-    return { id: \`csv-\${Date.now()}-\${index}\`, body, published_at: date || undefined, permalink: link || undefined,
+    return { id: `csv-${Date.now()}-${index}`, body, published_at: date || undefined, permalink: link || undefined,
       ...(Object.keys(metrics).length ? { metrics } : {}),
       source: 'manual_import' };
   }).filter(post => post.body.trim());
