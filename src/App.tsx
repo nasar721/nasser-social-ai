@@ -153,7 +153,58 @@ export default function App(){
  function downloadReport(){const data={schema:'nasser-social-ai-backup',version:2,generated_at:new Date().toISOString(),posts,drafts,audience_comments:audienceComments,summary:{posts_count:posts.length,drafts_count:drafts.length,audience_comments_count:audienceComments.length,engagement:totals}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function exportAudienceCSV(){const q=(v:unknown)=>{let value=String(v??'');if(/^[\s]*[=+\-@]/.test(value))value="'"+value;return `"${value.replace(/"/g,'""')}"`;};const lines=[['comment','created_at'].join(','),...audienceComments.map(item=>[item.body,item.created_at].map(q).join(','))];const blob=new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-comments.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function exportPostsCSV(){const q=(v:unknown)=>{let value=String(v??'');if(/^[\s]*[=+\-@]/.test(value))value="'"+value;return `"${value.replace(/"/g,'""')}"`;};const lines=[['message','published_at','permalink','likes','comments','shares'].join(','),...posts.map(p=>[p.body,p.published_at,p.permalink,p.metrics?.likes??'',p.metrics?.comments??'',p.metrics?.shares??''].map(q).join(','))];const blob=new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-posts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- async function restoreBackup(file?:File){if(!file)return;if(file.size>MAX_IMPORT_BYTES){setMessage('حجم النسخة الاحتياطية يتجاوز 10 ميغابايت.');return;}try{const data=JSON.parse(await readFile(file));if(data.schema!=='nasser-social-ai-backup'||![1,2].includes(data.version)||!Array.isArray(data.posts)||!Array.isArray(data.drafts)||(data.audience_comments!==undefined&&!Array.isArray(data.audience_comments)))throw new Error('ملف النسخة الاحتياطية غير صالح أو غير مدعوم.');if(data.posts.length>10000||data.drafts.length>5000||(data.audience_comments?.length??0)>20000)throw new Error('تحتوي النسخة على عدد سجلات يتجاوز الحد الآمن.');const validPosts=data.posts.every((p:any)=>p&&typeof p.id==='string'&&typeof p.body==='string'&&(!p.metrics||typeof p.metrics==='object'));const validDrafts=data.drafts.every((d:any)=>d&&typeof d.id==='string'&&typeof d.title==='string'&&typeof d.body==='string'&&(d.status==='draft'||d.status==='ready')&&typeof d.updatedAt==='string');const validComments=(data.audience_comments??[]).every((item:any)=>item&&typeof item.id==='string'&&typeof item.body==='string');if(!validPosts||!validDrafts||!validComments)throw new Error('تحتوي النسخة على سجلات غير مكتملة أو بصيغة غير صحيحة.');if(!confirm(`سيتم استبدال البيانات المحلية الحالية بـ ${data.posts.length} منشور و${data.drafts.length} مسودة و${data.audience_comments?.length??0} تعليق. لن تُرفع البيانات إلى السحابة تلقائيًا. هل تتابع؟`))return;setPosts(data.posts);setDrafts(data.drafts);setAudienceComments(data.audience_comments??[]);setMessage('تمت استعادة المنشورات والمسودات وتعليقات الجمهور محليًا بنجاح.');}catch(e){setMessage(e instanceof Error?e.message:'تعذرت استعادة الملف.');}}
+ async function restoreBackup(file?:File) {
+  if (!file) return;
+  if (file.size > MAX_IMPORT_BYTES) {
+    setMessage('حجم النسخة الاحتياطية يتجاوز 10 ميغابايت.');
+    return;
+  }
+  try {
+    const data = JSON.parse(await readFile(file));
+    if (!data || typeof data !== 'object' || data.schema !== 'nasser-social-ai-backup' ||
+      ![1, 2].includes(data.version) || !Array.isArray(data.posts) || !Array.isArray(data.drafts) ||
+      (data.audience_comments !== undefined && !Array.isArray(data.audience_comments))) {
+      throw new Error('ملف النسخة الاحتياطية غير صالح أو غير مدعوم.');
+    }
+    const comments = data.audience_comments ?? [];
+    if (data.posts.length > 10000 || data.drafts.length > 5000 || comments.length > 20000) {
+      throw new Error('تحتوي النسخة على عدد سجلات يتجاوز الحد الآمن.');
+    }
+    const validOptionalText = (value: unknown) => value === undefined || value === null || typeof value === 'string';
+    const validPosts = data.posts.every((post: any) => {
+      if (!post || typeof post.id !== 'string' || !post.id.trim() || typeof post.body !== 'string' ||
+        !validOptionalText(post.published_at) || !validOptionalText(post.permalink) || !validOptionalText(post.source)) return false;
+      if (post.metrics === undefined || post.metrics === null) return true;
+      if (typeof post.metrics !== 'object' || Array.isArray(post.metrics)) return false;
+      return Object.entries(post.metrics).every(([key, value]) =>
+        typeof key === 'string' && key.length > 0 && typeof value === 'number' && Number.isFinite(value) && value >= 0
+      );
+    });
+    const validDrafts = data.drafts.every((draft: any) => draft && typeof draft.id === 'string' && draft.id.trim() &&
+      typeof draft.title === 'string' && typeof draft.body === 'string' &&
+      (draft.status === 'draft' || draft.status === 'ready') &&
+      typeof draft.updatedAt === 'string' && Number.isFinite(new Date(draft.updatedAt).getTime()) &&
+      (draft.plannedFor === undefined || draft.plannedFor === null ||
+        (typeof draft.plannedFor === 'string' && Number.isFinite(new Date(draft.plannedFor).getTime()))));
+    const validComments = comments.every((item: any) => item && typeof item.id === 'string' && item.id.trim() &&
+      typeof item.body === 'string' && validOptionalText(item.created_at));
+    const hasUniqueIds = (items: any[]) => {
+      const ids = items.map(item => item.id);
+      return new Set(ids).size === ids.length;
+    };
+    if (!validPosts || !validDrafts || !validComments ||
+      !hasUniqueIds(data.posts) || !hasUniqueIds(data.drafts) || !hasUniqueIds(comments)) {
+      throw new Error('تحتوي النسخة على سجلات غير مكتملة أو مؤشرات غير رقمية أو معرّفات مكررة. لم يتم تغيير بياناتك.');
+    }
+    if (!confirm(`سيتم استبدال البيانات المحلية الحالية بـ ${data.posts.length} منشور و${data.drafts.length} مسودة و${comments.length} تعليق. لن تُرفع البيانات إلى السحابة تلقائيًا. هل تتابع؟`)) return;
+    setPosts(data.posts);
+    setDrafts(data.drafts);
+    setAudienceComments(comments);
+    setMessage('تمت استعادة المنشورات والمسودات وتعليقات الجمهور محليًا بنجاح.');
+  } catch (error) {
+    setMessage(error instanceof Error ? error.message : 'تعذرت استعادة الملف.');
+  }
+}
  const go=(s:string)=>{setActive(s);try{sessionStorage.setItem('nsa_active_page',s);}catch{}setMessage('');};
  return <div className="shell"><aside className="sidebar"><div className="brand"><div className="brand-mark">N</div><div><b>NASSER <span>SOCIAL AI</span></b><small>منصة إدارة المحتوى الذكية</small></div></div><div className="workspace"><span className="avatar">N</span><div><b>مساحة ناصر</b><small>مساحة العمل الشخصية</small></div><ChevronLeft size={16}/></div><div className="nav-label">القائمة الرئيسية</div><nav>{nav.map(([label,Icon])=><button key={label} className={active===label?'selected':''} onClick={()=>go(label)}><Icon size={18}/>{label}{label==='التكاملات'&&<i>1</i>}</button>)}</nav><div className="sidebar-bottom"><div className="secure"><ShieldCheck size={18}/><div><b>حسابك محمي</b><small>لا تحفظ كلمة مرور فيسبوك</small></div></div><small className="version">الإصدار · 0.6.0</small></div></aside>
  <main className="main"><header><div className="crumb">مساحة العمل <span>/</span> {active}</div><div className="header-actions"><span className="tag">{cloudState}</span>{user?<button className="outline" onClick={()=>void logout()}>تسجيل الخروج</button>:<button className="primary" onClick={()=>go('الإعدادات')}>تسجيل الدخول</button>}<button className="icon-btn" title="مساعدة"><CircleHelp size={18}/></button><button className="profile"><span className="avatar">N</span><span>مساحة ناصر</span></button></div></header>
