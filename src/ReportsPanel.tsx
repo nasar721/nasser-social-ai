@@ -185,7 +185,7 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     <div className="stats">
       <article className="stat"><div className="stat-top">المنشورات <CalendarDays size={17}/></div><strong>{fmt(periodPosts.length)}</strong><small>ضمن الفترة المحددة</small></article>
       <article className="stat"><div className="stat-top">إجمالي التفاعل المكتمل <Activity size={17}/></div><strong>{completeMetricRows.length ? fmt(engagement) : "غير متاح"}</strong><small>{fmt(completeMetricRows.length)} منشورًا تتوفر له المؤشرات الثلاثة</small></article>
-      <article className="stat"><div className="stat-top">متوسط التفاعل <TrendingUp size={17}/></div><strong>{fmt(periodPosts.length ? Math.round(engagement / periodPosts.length) : 0)}</strong><small>لكل منشور</small></article>
+      <article className="stat"><div className="stat-top">متوسط التفاعل المكتمل <TrendingUp size={17}/></div><strong>{completeMetricRows.length ? fmt(Math.round(engagement / completeMetricRows.length)) : "غير متاح"}</strong><small>لكل منشور تتوفر له المؤشرات الثلاثة</small></article>
       <article className="stat"><div className="stat-top">المسودات <Users size={17}/></div><strong>{fmt(draftsCount)}</strong><small>في مساحة العمل</small></article>
     </div>
     <div className="panel">
@@ -221,7 +221,7 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     </div>
 
     <div className="panel"><h3>تفصيل التفاعل المستورد</h3><div className="stats">
-      {[["الإعجابات", totals.likes], ["التعليقات", totals.comments], ["المشاركات", totals.shares]].map(([name, value]) => <article className="stat" key={String(name)}><div className="stat-top">{name}</div><strong>{fmt(Number(value))}</strong></article>)}
+      {[["الإعجابات", totals.likes, metricCoverage.likes], ["التعليقات", totals.comments, metricCoverage.comments], ["المشاركات", totals.shares, metricCoverage.shares]].map(([name, value, covered]) => <article className="stat" key={String(name)}><div className="stat-top">{name}</div><strong>{fmtMetric(Number(value), Number(covered))}</strong><small>{fmt(Number(covered))} منشور تتوفر له البيانات</small></article>)}
     </div>{periodPosts.length === 0 && <p className="muted">لا توجد منشورات مؤرخة في الفترة المحددة؛ جرّب فترة أوسع أو استورد ملفًا.</p>}</div>
 
     <div className="panel">
