@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Download, MessageCircle, Search, Trash2, PlusCircle, ShieldCheck } from "lucide-react";
 
-type CommentItem = { id: string; text: string; createdAt: string };\ntype Category = "سؤال" | "يحتاج مراجعة" | "إيجابي" | "عام";
+type CommentItem = { id: string; text: string; createdAt: string };
+type Category = "سؤال" | "يحتاج مراجعة" | "إيجابي" | "عام";
 const KEY = "nsa_audience_comments";
 const readComments = (): CommentItem[] => {
   try {
