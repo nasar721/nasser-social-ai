@@ -50,6 +50,7 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiNotice, setAiNotice] = useState("");
+  const [aiAvailability, setAiAvailability] = useState<"checking" | "ready" | "missing" | "unavailable">("checking");
   const [notice, setNotice] = useState("اختر حسابًا مرتبطًا، ثم راجع النص والموعد قبل الجدولة.");
   const activeAccount = accounts.find(account => account.id === accountId);
   const accountNames = useMemo(() => new Map(accounts.map(account => [account.id, account.display_name])), [accounts]);
@@ -60,13 +61,17 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
       setPosts([]);
       return;
     }
-    const [accountResult, queueResult] = await Promise.all([
+    const [accountResult, queueResult, aiHealthResult] = await Promise.all([
       supabase.from("social_accounts")
         .select("id,provider,display_name,account_kind,connection_status")
         .eq("user_id", user.id).eq("connection_status", "connected")
         .in("provider", ["x", "mastodon", "meta"]).order("created_at", { ascending: false }),
       supabase.functions.invoke("social-scheduler", { body: { action: "list" } }),
+      supabase.functions.invoke("content-assistant", { body: { task: "health" } }),
     ]);
+    setAiAvailability(aiHealthResult.error || aiHealthResult.data?.ok !== true
+      ? "unavailable"
+      : aiHealthResult.data?.configured?.openai === true ? "ready" : "missing");
     if (accountResult.error) setNotice("تعذر تحميل الحسابات المرتبطة. تحقق من تسجيل الدخول.");
     else {
       const list = (accountResult.data ?? []) as SocialAccount[];
@@ -86,6 +91,14 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
   async function generateWithAI() {
     if (!user || !content.trim() || busy || aiBusy) {
       if (!content.trim()) setAiNotice("اكتب فكرة أو مسودة أولًا ليحوّلها المساعد إلى منشور.");
+      return;
+    }
+    if (content.trim().length > 6000) {
+      setAiNotice("اختصر الفكرة إلى 6000 حرف أو أقل قبل إرسالها إلى المساعد.");
+      return;
+    }
+    if (aiAvailability === "missing") {
+      setAiNotice("مفتاح مزود الذكاء الاصطناعي غير مضبوط على الخادم؛ لم يُرسل أي منشور.");
       return;
     }
     setAiBusy(true);
@@ -184,9 +197,10 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
           <textarea value={content} onChange={event => { setContent(event.target.value); setAiNotice(""); }} rows={5} maxLength={60000} placeholder="اكتب فكرة المنشور أو مسودته..." disabled={busy || aiBusy}/>
         </label>
         <div className="settings-actions">
-          <button className="outline" disabled={busy || aiBusy || !user || !content.trim()} onClick={() => void generateWithAI()}>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability === "missing"} onClick={() => void generateWithAI()}>
             {aiBusy ? "جارٍ إعداد المسودة..." : "صياغة وتحسين بالذكاء الاصطناعي"}
           </button>
+          <span className="status" aria-live="polite">{aiAvailability === "checking" ? "يفحص اتصال الذكاء الاصطناعي..." : aiAvailability === "ready" ? "مساعد الذكاء الاصطناعي جاهز" : aiAvailability === "missing" ? "مفتاح الذكاء الاصطناعي غير مضبوط" : "تعذر التحقق من خدمة الذكاء الاصطناعي"}</span>
         </div>
         {aiNotice && <p className="status" aria-live="polite">{aiNotice}</p>}
         {activeAccount?.provider === "mastodon" && <label>مستوى الظهور
