@@ -80,6 +80,8 @@ async function getXCredential(accountId: string, userId: string) {
   if (error || !credential) throw new Error("x_credentials_missing");
   if (credential.token_expires_at && new Date(credential.token_expires_at).getTime() < Date.now() + 60000) {
     if (!credential.refresh_token || !X_CLIENT_ID || !X_CLIENT_SECRET) throw new Error("x_token_expired");
+    const previousAccessToken = credential.access_token;
+    const previousRefreshToken = credential.refresh_token;
     const response = await fetch("https://api.x.com/2/oauth2/token", {
       method: "POST",
       headers: {
@@ -89,28 +91,45 @@ async function getXCredential(accountId: string, userId: string) {
       redirect: "error",
       body: new URLSearchParams({
         grant_type: "refresh_token",
-        refresh_token: credential.refresh_token,
+        refresh_token: previousRefreshToken,
         client_id: X_CLIENT_ID,
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) throw new Error("x_token_refresh_failed");
+    if (!response.ok) {
+      // A parallel scheduler invocation may already have refreshed and saved this account.
+      const { data: current } = await admin.from("x_credentials").select("*")
+        .eq("social_account_id", accountId).eq("user_id", userId).maybeSingle();
+      if (current && (!current.token_expires_at || new Date(current.token_expires_at).getTime() >= Date.now() + 60000)) {
+        return current;
+      }
+      throw new Error("x_token_refresh_failed");
+    }
     const refreshed = await response.json();
     if (typeof refreshed.access_token !== "string" || !refreshed.access_token) throw new Error("x_token_refresh_invalid");
     const scopes = typeof refreshed.scope === "string" ? refreshed.scope.split(" ") : credential.scopes;
     const next = {
       access_token: refreshed.access_token,
-      refresh_token: refreshed.refresh_token ?? credential.refresh_token,
+      refresh_token: refreshed.refresh_token ?? previousRefreshToken,
       token_expires_at: refreshed.expires_in
         ? new Date(Date.now() + Number(refreshed.expires_in) * 1000).toISOString()
         : null,
       scopes,
       updated_at: new Date().toISOString(),
     };
-    const { error: updateError } = await admin.from("x_credentials").update(next)
-      .eq("social_account_id", accountId).eq("user_id", userId);
+    // Compare-and-swap prevents a late refresh response overwriting a newer credential.
+    const { data: saved, error: updateError } = await admin.from("x_credentials").update(next)
+      .eq("social_account_id", accountId).eq("user_id", userId)
+      .eq("access_token", previousAccessToken).eq("refresh_token", previousRefreshToken)
+      .select("*").maybeSingle();
     if (updateError) throw new Error("x_token_refresh_save_failed");
-    return { ...credential, ...next };
+    if (saved) return saved;
+    const { data: current } = await admin.from("x_credentials").select("*")
+      .eq("social_account_id", accountId).eq("user_id", userId).maybeSingle();
+    if (current && (!current.token_expires_at || new Date(current.token_expires_at).getTime() >= Date.now() + 60000)) {
+      return current;
+    }
+    throw new Error("x_token_refresh_conflict");
   }
   return credential;
 }
