@@ -80,12 +80,19 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     });
   }, [posts, days]);
   const totals = useMemo(() => periodPosts.reduce((a, p) => ({
-    likes: a.likes + (Number(p.metrics?.likes) || 0),
-    comments: a.comments + (Number(p.metrics?.comments) || 0),
-    shares: a.shares + (Number(p.metrics?.shares) || 0),
+    likes: a.likes + (Number.isFinite(p.metrics?.likes) ? (p.metrics?.likes ?? 0) : 0),
+    comments: a.comments + (Number.isFinite(p.metrics?.comments) ? (p.metrics?.comments ?? 0) : 0),
+    shares: a.shares + (Number.isFinite(p.metrics?.shares) ? (p.metrics?.shares ?? 0) : 0),
   }), { likes: 0, comments: 0, shares: 0 }), [periodPosts]);
-  const engagement = totals.likes + totals.comments + totals.shares;
-  const metricRows = periodPosts.filter(p => p.metrics && ["likes", "comments", "shares"].some(key => Number.isFinite(Number(p.metrics?.[key]))));
+  const metricRows = periodPosts.filter(p => ["likes", "comments", "shares"].some(key => Number.isFinite(p.metrics?.[key])));
+  const completeMetricRows = periodPosts.filter(p => ["likes", "comments", "shares"].every(key => Number.isFinite(p.metrics?.[key])));
+  const metricCoverage = {
+    likes: periodPosts.filter(p => Number.isFinite(p.metrics?.likes)).length,
+    comments: periodPosts.filter(p => Number.isFinite(p.metrics?.comments)).length,
+    shares: periodPosts.filter(p => Number.isFinite(p.metrics?.shares)).length,
+  };
+  const engagement = completeMetricRows.reduce((sum, post) => sum + post.metrics!.likes + post.metrics!.comments + post.metrics!.shares, 0);
+  const fmtMetric = (value: number, covered: number) => covered ? fmt(value) : "غير متاح";
   const undatedCount = posts.length - posts.filter(p => p.published_at && Number.isFinite(new Date(p.published_at).getTime())).length;
   const sourceBreakdown = useMemo(() => {
     const counts = new Map<string, number>();
@@ -111,14 +118,18 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       const bucket = buckets.find(item => time >= item.start && time < item.end);
       if (!bucket) continue;
       bucket.count += 1;
-      bucket.engagement += (Number(post.metrics?.likes) || 0) + (Number(post.metrics?.comments) || 0) + (Number(post.metrics?.shares) || 0);
+      if (["likes", "comments", "shares"].every(key => Number.isFinite(post.metrics?.[key]))) {
+        bucket.engagement += post.metrics!.likes + post.metrics!.comments + post.metrics!.shares;
+      }
     }
     return buckets;
   }, [periodPosts]);
-  const topPosts = useMemo(() => [...periodPosts].sort((a, b) =>
-    ((Number(b.metrics?.likes) || 0) + (Number(b.metrics?.comments) || 0) + (Number(b.metrics?.shares) || 0)) -
-    ((Number(a.metrics?.likes) || 0) + (Number(a.metrics?.comments) || 0) + (Number(a.metrics?.shares) || 0))
-  ).slice(0, 5), [periodPosts]);
+  const topPosts = useMemo(() => periodPosts
+    .filter(post => ["likes", "comments", "shares"].every(key => Number.isFinite(post.metrics?.[key])))
+    .sort((a, b) =>
+      (b.metrics!.likes + b.metrics!.comments + b.metrics!.shares) -
+      (a.metrics!.likes + a.metrics!.comments + a.metrics!.shares)
+    ).slice(0, 5), [periodPosts]);
   const adkarRecent = useMemo(() => {
     const items: { platform: string; row: AdkarRow }[] = [];
     for (const row of adkar?.meta || []) items.push({ platform: "Meta Pages", row });
@@ -135,7 +146,15 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
 
   function exportCsv() {
     const rows: unknown[][] = [["نوع البيانات", "المنصة أو الصفحة", "التاريخ", "المؤشر أو الحالة", "القيمة", "الرابط"]];
-    for (const p of periodPosts) rows.push(["منشور مستورد", p.source || "استيراد يدوي", p.published_at || "", "التفاعل", (Number(p.metrics?.likes) || 0) + (Number(p.metrics?.comments) || 0) + (Number(p.metrics?.shares) || 0), p.permalink || ""]);
+    for (const p of periodPosts) {
+      const complete = ["likes", "comments", "shares"].every(key => Number.isFinite(p.metrics?.[key]));
+      const total = complete ? p.metrics!.likes + p.metrics!.comments + p.metrics!.shares : "";
+      rows.push(["منشور مستورد", p.source || "استيراد يدوي", p.published_at || "", complete ? "إجمالي التفاعل (مكتمل)" : "بيانات تفاعل جزئية أو غير متاحة", total, p.permalink || ""]);
+      for (const key of ["likes", "comments", "shares"]) {
+        const value = p.metrics?.[key];
+        if (Number.isFinite(value)) rows.push(["مؤشر مستورد", p.source || "استيراد يدوي", p.published_at || "", key, value, p.permalink || ""]);
+      }
+    }
     for (const page of meta?.pages ?? []) {
       if (page.status !== "ok") rows.push(["حالة صفحة", page.name, "", page.status, "", ""]);
       else for (const [key, value] of Object.entries(page.metrics || {})) rows.push(["Meta رسمي", page.name, "", key, value.total, ""]);
@@ -165,8 +184,8 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     <div className="section-title subhead"><div><h2>أداء المحتوى المستورد</h2><p>من الملفات التي استوردتها إلى هذا الجهاز فقط.</p></div></div>
     <div className="stats">
       <article className="stat"><div className="stat-top">المنشورات <CalendarDays size={17}/></div><strong>{fmt(periodPosts.length)}</strong><small>ضمن الفترة المحددة</small></article>
-      <article className="stat"><div className="stat-top">إجمالي التفاعل <Activity size={17}/></div><strong>{fmt(engagement)}</strong><small>إعجابات وتعليقات ومشاركات</small></article>
-      <article className="stat"><div className="stat-top">متوسط التفاعل <TrendingUp size={17}/></div><strong>{fmt(periodPosts.length ? Math.round(engagement / periodPosts.length) : 0)}</strong><small>لكل منشور</small></article>
+      <article className="stat"><div className="stat-top">إجمالي التفاعل المكتمل <Activity size={17}/></div><strong>{completeMetricRows.length ? fmt(engagement) : "غير متاح"}</strong><small>{fmt(completeMetricRows.length)} منشورًا تتوفر له المؤشرات الثلاثة</small></article>
+      <article className="stat"><div className="stat-top">متوسط التفاعل المكتمل <TrendingUp size={17}/></div><strong>{completeMetricRows.length ? fmt(Math.round(engagement / completeMetricRows.length)) : "غير متاح"}</strong><small>لكل منشور تتوفر له المؤشرات الثلاثة</small></article>
       <article className="stat"><div className="stat-top">المسودات <Users size={17}/></div><strong>{fmt(draftsCount)}</strong><small>في مساحة العمل</small></article>
     </div>
     <div className="panel">
@@ -177,13 +196,16 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
         <article className="stat"><div className="stat-top">بلا مؤشرات رقمية</div><strong>{fmt(Math.max(0, periodPosts.length - metricRows.length))}</strong><small>لم تتضمن أرقام تفاعل قابلة للقراءة</small></article>
         <article className="stat"><div className="stat-top">مصادر الاستيراد</div><strong>{fmt(sourceBreakdown.length)}</strong><small>أنواع مصادر ظاهرة في الفترة</small></article>
       </div>
-      <p className="muted">قد تعني قيمة التفاعل صفرًا أن الملف لم يتضمن أرقامًا للمؤشر، وليس بالضرورة عدم حدوث تفاعل. راجع تغطية البيانات قبل مقارنة النتائج.</p>
+      <p className="muted">لا تُعامل المؤشرات المفقودة كأصفار. التفاعل الإجمالي وترتيب أفضل المنشورات يعتمدان فقط على المنشورات التي تتوفر لها الإعجابات والتعليقات والمشاركات الثلاثة.</p>
+      <div className="post-list">
+        {(["likes", "comments", "shares"] as const).map(key => <article className="post-row" key={key}><b>{{ likes: "الإعجابات", comments: "التعليقات", shares: "المشاركات" }[key]}</b><small>{fmt(metricCoverage[key])} من {fmt(periodPosts.length)} منشور تتوفر له بيانات</small></article>)}
+      </div>
       {sourceBreakdown.length > 0 && <div className="post-list">{sourceBreakdown.map(([name, count]) => <article className="post-row" key={name}><b>{name}</b><small>{fmt(count)} منشور</small></article>)}</div>}
     </div>
 
     <div className="panel">
       <h3>اتجاه المنشورات والتفاعل أسبوعيًا</h3>
-      <p className="muted">سبعة فواصل أسبوعية ضمن الفترة المحددة؛ الأسابيع بلا بيانات تظهر بصفر.</p>
+      <p className="muted">سبعة فواصل أسبوعية. أرقام التفاعل الأسبوعي تجمع المنشورات التي تتوفر لها المؤشرات الثلاثة فقط؛ الأسابيع بلا بيانات تظهر بصفر.</p>
       <div className="report-trend">
         {weeklyTrend.map(item => {
           const max = Math.max(1, ...weeklyTrend.map(point => point.engagement));
@@ -199,7 +221,7 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     </div>
 
     <div className="panel"><h3>تفصيل التفاعل المستورد</h3><div className="stats">
-      {[["الإعجابات", totals.likes], ["التعليقات", totals.comments], ["المشاركات", totals.shares]].map(([name, value]) => <article className="stat" key={String(name)}><div className="stat-top">{name}</div><strong>{fmt(Number(value))}</strong></article>)}
+      {[["الإعجابات", totals.likes, metricCoverage.likes], ["التعليقات", totals.comments, metricCoverage.comments], ["المشاركات", totals.shares, metricCoverage.shares]].map(([name, value, covered]) => <article className="stat" key={String(name)}><div className="stat-top">{name}</div><strong>{fmtMetric(Number(value), Number(covered))}</strong><small>{fmt(Number(covered))} منشور تتوفر له البيانات</small></article>)}
     </div>{periodPosts.length === 0 && <p className="muted">لا توجد منشورات مؤرخة في الفترة المحددة؛ جرّب فترة أوسع أو استورد ملفًا.</p>}</div>
 
     <div className="panel">
@@ -211,7 +233,7 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
           <small>{when(post.published_at)} · {fmt(total)} تفاعل · إعجابات {fmt(Number(post.metrics?.likes) || 0)} · تعليقات {fmt(Number(post.metrics?.comments) || 0)} · مشاركات {fmt(Number(post.metrics?.shares) || 0)}</small>
           {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer">فتح المنشور</a>}
         </article>;
-      })}</div> : <p className="muted">لا توجد منشورات كافية لترتيبها في هذه الفترة.</p>}
+      })}</div> : <p className="muted">لا توجد منشورات تتوفر لها مؤشرات الإعجابات والتعليقات والمشاركات الثلاثة لترتيبها دون افتراض قيم مفقودة.</p>}
     </div>
 
     <div className="section-title subhead"><div><h2>تحليلات Meta الرسمية</h2><p>إحصاءات الصفحات المتصلة من واجهة Meta، منفصلة عن الملفات المستوردة.</p></div><span className="tag">مصدر رسمي</span></div>
