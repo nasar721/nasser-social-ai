@@ -173,11 +173,37 @@ function AssistantDock({user}:{user:User|null}) {
   setBusy(true);
   setInput('');
   setNotice('');
-  await new Promise<void>(resolve=>window.setTimeout(resolve,280));
   const createdAt=new Date().toISOString();
-  const reply=localChatReply(prompt);
-  setMessages(prev=>[...prev,{role:'user',content:prompt,createdAt},{role:'assistant',content:reply,createdAt}]);
-  setBusy(false);
+  let reply=localChatReply(prompt);
+  try {
+   if(user){
+    const {data:sessionData,error:sessionError}=await supabase.auth.getSession();
+    const session=sessionData.session;
+    if(!sessionError&&session?.user.id===user.id){
+     const {data,error}=await supabase.functions.invoke('content-assistant',{
+      body:{
+       task:'chat',
+       content:prompt,
+       history:messages.slice(-8).map(item=>({role:item.role,content:item.content})),
+      },
+     });
+     if(!error&&typeof data?.result==='string'&&data.result.trim()){
+      reply=data.result.trim();
+     }else{
+      setNotice('تعذر تشغيل المساعد السحابي حاليًا؛ استخدمت المساعد المحلي. تحقق من إعداد OPENAI_API_KEY وصلاحية الجلسة.');
+     }
+    }else{
+     setNotice('جلسة الدخول غير متاحة أو انتهت؛ استخدمت المساعد المحلي. سجّل الدخول مجددًا لتفعيل المساعد السحابي.');
+    }
+   }else{
+    setNotice('أنت في الوضع المحلي. سجّل الدخول لتفعيل المساعد السحابي.');
+   }
+  }catch{
+   setNotice('تعذر الاتصال بالمساعد السحابي؛ استخدمت المساعد المحلي دون تعطيل المحادثة.');
+  }finally{
+   setMessages(prev=>[...prev,{role:'user',content:prompt,createdAt},{role:'assistant',content:reply,createdAt}]);
+   setBusy(false);
+  }
  }
  return <div className="assistant-dock">
   {open&&<section className="assistant-window" role="dialog" aria-label="مساعد Nasser Social AI">
