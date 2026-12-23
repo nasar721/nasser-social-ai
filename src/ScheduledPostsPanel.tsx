@@ -88,13 +88,13 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  async function generateWithAI() {
+  async function runAiTask(task: "improve" | "ideas" | "hooks" | "proofread" | "shorten", label: string) {
     if (!user || !content.trim() || busy || aiBusy) {
-      if (!content.trim()) setAiNotice("اكتب فكرة أو مسودة أولًا ليحوّلها المساعد إلى منشور.");
+      if (!content.trim()) setAiNotice("اكتب فكرة أو مسودة أولًا.");
       return;
     }
     if (content.trim().length > 6000) {
-      setAiNotice("اختصر الفكرة إلى 6000 حرف أو أقل قبل إرسالها إلى المساعد.");
+      setAiNotice("اختصر النص إلى 6000 حرف أو أقل قبل إرساله إلى المساعد.");
       return;
     }
     if (aiAvailability === "missing") {
@@ -102,24 +102,22 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
       return;
     }
     setAiBusy(true);
-    setAiNotice("جارٍ إعداد مسودة محسّنة... لن يتم نشرها تلقائيًا.");
+    setAiNotice(`جارٍ تنفيذ: ${label}... لن يتم نشر أي شيء تلقائيًا.`);
     try {
       const { data, error } = await supabase.functions.invoke("content-assistant", {
-        body: {
-          task: "improve",
-          content: content.trim(),
-          audience: "الجمهور العام",
-          tone: "عربي واضح وجذاب ومحترم",
-        },
+        body: { task, content: content.trim(), audience: "الجمهور العام", tone: "عربي واضح وجذاب ومحترم" },
       });
       if (error || typeof data?.result !== "string" || !data.result.trim()) {
-        setAiNotice(data?.error === "openai_key_missing"
-          ? "مساعد الذكاء الاصطناعي غير مكتمل الإعداد على الخادم."
-          : "تعذر إعداد المسودة. تحقق من الاتصال ثم حاول مرة أخرى.");
+        const messages: Record<string, string> = {
+          openai_key_missing: "مساعد الذكاء الاصطناعي غير مكتمل الإعداد على الخادم.",
+          openai_key_invalid: "مفتاح مزود الذكاء الاصطناعي غير صالح.",
+          openai_rate_limited: "وصل المساعد إلى حد الطلبات مؤقتًا؛ حاول لاحقًا.",
+        };
+        setAiNotice(messages[data?.error] ?? "تعذر تنفيذ المهمة. تحقق من الاتصال ثم حاول مرة أخرى.");
         return;
       }
       setContent(data.result.trim());
-      setAiNotice("أُعدّت المسودة. راجع النص وصحته قبل تأكيد الجدولة.");
+      setAiNotice(`اكتمل ${label}. راجع الناتج وصحته قبل تأكيد الجدولة.`);
     } catch {
       setAiNotice("تعذر الاتصال بمساعد المحتوى. لم يُرسل أي منشور.");
     } finally {
@@ -197,10 +195,12 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
           <textarea value={content} onChange={event => { setContent(event.target.value); setAiNotice(""); }} rows={5} maxLength={60000} placeholder="اكتب فكرة المنشور أو مسودته..." disabled={busy || aiBusy}/>
         </label>
         <div className="settings-actions">
-          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability === "missing"} onClick={() => void generateWithAI()}>
-            {aiBusy ? "جارٍ إعداد المسودة..." : "صياغة وتحسين بالذكاء الاصطناعي"}
-          </button>
-          <span className="status" aria-live="polite">{aiAvailability === "checking" ? "يفحص اتصال الذكاء الاصطناعي..." : aiAvailability === "ready" ? "مساعد الذكاء الاصطناعي جاهز" : aiAvailability === "missing" ? "مفتاح الذكاء الاصطناعي غير مضبوط" : "تعذر التحقق من خدمة الذكاء الاصطناعي"}</span>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("improve", "تحسين الصياغة")}>تحسين الصياغة</button>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("ideas", "اقتراح زوايا")}>اقتراح زوايا</button>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("hooks", "العناوين الافتتاحية")}>اقتراح عناوين</button>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("proofread", "التدقيق اللغوي")}>تدقيق لغوي</button>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("shorten", "الاختصار")}>اختصار</button>
+          <span className="status" aria-live="polite">{aiBusy ? "المساعد يعمل..." : aiAvailability === "checking" ? "يفحص اتصال الذكاء الاصطناعي..." : aiAvailability === "ready" ? "مساعد الذكاء الاصطناعي جاهز" : aiAvailability === "missing" ? "مفتاح الذكاء الاصطناعي غير مضبوط" : "تعذر التحقق من خدمة الذكاء الاصطناعي"}</span>
         </div>
         {aiNotice && <p className="status" aria-live="polite">{aiNotice}</p>}
         {activeAccount?.provider === "mastodon" && <label>مستوى الظهور
