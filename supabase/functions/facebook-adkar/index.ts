@@ -142,7 +142,7 @@ async function publish(req: Request, userId: string, previewId: string) {
         await admin.from("facebook_adkar_publish_log").update({
           status: "failed",
           error_code: String(payload.error?.code ?? "meta_publish_failed").slice(0, 80),
-        }).eq("id", reservation.id);
+        }).eq("id", reservation.id).eq("user_id", userId).eq("social_account_id", page.id);
         results.push({ page: page.display_name, status: "failed", error: "meta_publish_failed" });
         continue;
       }
@@ -150,12 +150,12 @@ async function publish(req: Request, userId: string, previewId: string) {
         status: "published",
         provider_post_id: payload.id,
         published_at: new Date().toISOString(),
-      }).eq("id", reservation.id);
+      }).eq("id", reservation.id).eq("user_id", userId).eq("social_account_id", page.id);
       results.push({ page: page.display_name, status: "published" });
     } catch {
       await admin.from("facebook_adkar_publish_log").update({
         status: "failed", error_code: "network_or_response_error",
-      }).eq("id", reservation.id);
+      }).eq("id", reservation.id).eq("user_id", userId).eq("social_account_id", page.id);
       results.push({ page: page.display_name, status: "failed", error: "network_or_response_error" });
     }
   }
