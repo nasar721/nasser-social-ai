@@ -80,9 +80,9 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     });
   }, [posts, days]);
   const totals = useMemo(() => periodPosts.reduce((a, p) => ({
-    likes: a.likes + (Number.isFinite(p.metrics?.likes) ? p.metrics.likes : 0),
-    comments: a.comments + (Number.isFinite(p.metrics?.comments) ? p.metrics.comments : 0),
-    shares: a.shares + (Number.isFinite(p.metrics?.shares) ? p.metrics.shares : 0),
+    likes: a.likes + (Number.isFinite(p.metrics?.likes) ? (p.metrics?.likes ?? 0) : 0),
+    comments: a.comments + (Number.isFinite(p.metrics?.comments) ? (p.metrics?.comments ?? 0) : 0),
+    shares: a.shares + (Number.isFinite(p.metrics?.shares) ? (p.metrics?.shares ?? 0) : 0),
   }), { likes: 0, comments: 0, shares: 0 }), [periodPosts]);
   const metricRows = periodPosts.filter(p => ["likes", "comments", "shares"].some(key => Number.isFinite(p.metrics?.[key])));
   const completeMetricRows = periodPosts.filter(p => ["likes", "comments", "shares"].every(key => Number.isFinite(p.metrics?.[key])));
