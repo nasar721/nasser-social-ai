@@ -12,7 +12,7 @@ const readComments = (): CommentItem[] => {
 const questionPattern = /[؟?]|\b(كيف|متى|أين|لماذا|هل|ما|ماذا|كم)\b/u;
 const positivePattern = /(شكرا|شكرًا|ممتاز|رائع|جميل|أحسنت|مفيد|أحببت|مبدع|بالتوفيق|👍|❤️|👏)/u;
 const negativePattern = /(سيئ|سيء|مشكلة|خطأ|غير صحيح|لا يعجب|مزعج|ضعيف|فاشل|👎)/u;
-function classify(text: string) {
+function classify(text: string): Category {
   if (questionPattern.test(text)) return "سؤال";
   if (negativePattern.test(text)) return "يحتاج مراجعة";
   if (positivePattern.test(text)) return "إيجابي";
@@ -40,7 +40,7 @@ export default function CommentsPanel() {
     setDraft("");
     setNotice(fresh.length ? `أُضيف ${fresh.length} تعليقًا، وتم تجاهل ${rows.length-fresh.length} مكررًا.` : "كل التعليقات المدخلة موجودة مسبقًا.");
   };
-  const counts = useMemo(() => items.reduce((acc, item) => { acc.total++; acc[classify(item.text)]++; return acc; }, { total: 0, "سؤال": 0, "إيجابي": 0, "يحتاج مراجعة": 0, "عام": 0 }), [items]);
+  const counts = useMemo(() => { const acc: Record<Category, number> & { total: number } = { total: 0, "سؤال": 0, "إيجابي": 0, "يحتاج مراجعة": 0, "عام": 0 }; for (const item of items) { acc.total++; acc[classify(item.text)]++; } return acc; }, [items]);
   const visible = useMemo(() => items.filter(item => (filter === "all" || classify(item.text) === filter) && item.text.toLocaleLowerCase().includes(query.toLocaleLowerCase())), [items, filter, query]);
   const exportCsv = () => {
     const rows = [["comment", "category", "added_at"], ...items.map(item => [item.text, classify(item.text), item.createdAt])];
