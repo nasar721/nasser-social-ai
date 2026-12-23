@@ -366,7 +366,7 @@ Deno.serve(async (req: Request) => {
     if (!account) return json(req, { error: "account_not_found" }, 404);
 
     const { data: credential } = await admin.from("mastodon_credentials")
-      .select("instance_url, access_token").eq("social_account_id", accountId).maybeSingle();
+      .select("instance_url, access_token").eq("social_account_id", accountId).eq("user_id", user.id).maybeSingle();
     if (credential) {
       await instanceFetch(credential.instance_url, "/oauth/revoke", {
         method: "POST",
@@ -374,7 +374,7 @@ Deno.serve(async (req: Request) => {
         body: new URLSearchParams({ client_id: CLIENT_ID ?? "", client_secret: CLIENT_SECRET ?? "", token: credential.access_token }),
       }).catch(() => undefined);
     }
-    await admin.from("mastodon_credentials").delete().eq("social_account_id", accountId);
+    await admin.from("mastodon_credentials").delete().eq("social_account_id", accountId).eq("user_id", user.id);
     await admin.from("social_accounts").update({ connection_status: "disconnected" })
       .eq("id", accountId).eq("user_id", user.id);
     return json(req, { success: true });
