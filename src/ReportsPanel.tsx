@@ -174,6 +174,7 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       <div className="stats">
         <article className="stat"><div className="stat-top">منشورات لها مؤشرات رقمية</div><strong>{fmt(metricRows.length)}</strong><small>من {fmt(periodPosts.length)} منشور في الفترة</small></article>
         <article className="stat"><div className="stat-top">منشورات بلا تاريخ صالح</div><strong>{fmt(undatedCount)}</strong><small>من إجمالي الملفات المستوردة</small></article>
+        <article className="stat"><div className="stat-top">بلا مؤشرات رقمية</div><strong>{fmt(Math.max(0, periodPosts.length - metricRows.length))}</strong><small>لم تتضمن أرقام تفاعل قابلة للقراءة</small></article>
         <article className="stat"><div className="stat-top">مصادر الاستيراد</div><strong>{fmt(sourceBreakdown.length)}</strong><small>أنواع مصادر ظاهرة في الفترة</small></article>
       </div>
       <p className="muted">قد تعني قيمة التفاعل صفرًا أن الملف لم يتضمن أرقامًا للمؤشر، وليس بالضرورة عدم حدوث تفاعل. راجع تغطية البيانات قبل مقارنة النتائج.</p>
@@ -182,7 +183,7 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
 
     <div className="panel">
       <h3>اتجاه المنشورات والتفاعل أسبوعيًا</h3>
-      <p className="muted">آخر 7 أسابيع تقويمية مكتملة/جارية ضمن البيانات المؤرخة المتاحة؛ الأسابيع بلا بيانات تظهر بصفر.</p>
+      <p className="muted">سبعة فواصل أسبوعية ضمن الفترة المحددة؛ الأسابيع بلا بيانات تظهر بصفر.</p>
       <div className="report-trend">
         {weeklyTrend.map(item => {
           const max = Math.max(1, ...weeklyTrend.map(point => point.engagement));
