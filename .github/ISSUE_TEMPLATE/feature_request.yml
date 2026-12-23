@@ -1,0 +1,24 @@
+name: "اقتراح ميزة"
+description: "اقتراح تحسين أو وظيفة جديدة"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: المشكلة أو الحاجة
+      description: ما الحاجة التي تريد حلها؟
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: الحل المقترح
+      description: صف السلوك المطلوب وأمثلة الاستخدام.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: البدائل والآثار الجانبية
+      description: اذكر أي قيود أو مخاطر أو بدائل.
