@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Download, MessageCircle, Search, Trash2, PlusCircle, ShieldCheck } from "lucide-react";
 
-type CommentItem = { id: string; text: string; createdAt: string };
+type CommentItem = { id: string; text: string; createdAt: string };\ntype Category = "سؤال" | "يحتاج مراجعة" | "إيجابي" | "عام";
 const KEY = "nsa_audience_comments";
 const readComments = (): CommentItem[] => {
   try {
@@ -36,7 +36,7 @@ export default function CommentsPanel() {
     if (!rows.length) { setNotice("ألصق تعليقًا واحدًا على الأقل، كل تعليق في سطر."); return; }
     const known = new Set(items.map(item => item.text.trim().toLocaleLowerCase()));
     const fresh = rows.filter(value => { const key = value.toLocaleLowerCase(); if (known.has(key)) return false; known.add(key); return true; });
-    persist([...fresh.map((text, index) => ({ id: crypto.randomUUID(), text, createdAt: new Date().toISOString() })), ...items]);
+    persist([...fresh.map(text => ({ id: crypto.randomUUID(), text, createdAt: new Date().toISOString() })), ...items]);
     setDraft("");
     setNotice(fresh.length ? `أُضيف ${fresh.length} تعليقًا، وتم تجاهل ${rows.length-fresh.length} مكررًا.` : "كل التعليقات المدخلة موجودة مسبقًا.");
   };
