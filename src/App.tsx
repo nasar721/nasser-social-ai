@@ -162,7 +162,7 @@ function AssistantDock({user}:{user:User|null}) {
  const [input,setInput]=useState('');
  const [busy,setBusy]=useState(false);
  const [notice,setNotice]=useState('');
- const [messages,setMessages]=useState<AssistantMessage[]>(()=>readStored<AssistantMessage[]>('nsa_assistant_messages',[{role:'assistant',content:'مرحبًا! أنا مساعد Nasser المحلي. أساعدك بقوالب المحتوى والأفكار والخطط والمراجعة الأساسية، دون مفتاح API أو إرسال نصوصك إلى خدمة خارجية.'}]));
+ const [messages,setMessages]=useState<AssistantMessage[]>(()=>readStored<AssistantMessage[]>('nsa_assistant_messages',[{role:'assistant',content:'مرحبًا! أنا مساعد Nasser الذكي. أساعدك في صناعة المحتوى عبر المساعد السحابي عند تسجيل الدخول، مع بديل محلي عند تعذر الاتصال.'}]));
  const endRef=useRef<HTMLDivElement|null>(null);
  useEffect(()=>{try{localStorage.setItem('nsa_assistant_messages',JSON.stringify(messages.slice(-81)));}catch{}},[messages]);
  useEffect(()=>{if(open)endRef.current?.scrollIntoView({behavior:'smooth',block:'end'});},[messages,busy,open]);
@@ -173,19 +173,45 @@ function AssistantDock({user}:{user:User|null}) {
   setBusy(true);
   setInput('');
   setNotice('');
-  await new Promise<void>(resolve=>window.setTimeout(resolve,280));
   const createdAt=new Date().toISOString();
-  const reply=localChatReply(prompt);
-  setMessages(prev=>[...prev,{role:'user',content:prompt,createdAt},{role:'assistant',content:reply,createdAt}]);
-  setBusy(false);
+  let reply=localChatReply(prompt);
+  try {
+   if(user){
+    const {data:sessionData,error:sessionError}=await supabase.auth.getSession();
+    const session=sessionData.session;
+    if(!sessionError&&session?.user.id===user.id){
+     const {data,error}=await supabase.functions.invoke('content-assistant',{
+      body:{
+       task:'chat',
+       content:prompt,
+       history:messages.slice(-8).map(item=>({role:item.role,content:item.content})),
+      },
+     });
+     if(!error&&typeof data?.result==='string'&&data.result.trim()){
+      reply=data.result.trim();
+     }else{
+      setNotice('تعذر تشغيل المساعد السحابي حاليًا؛ استخدمت المساعد المحلي. تحقق من إعداد OPENAI_API_KEY وصلاحية الجلسة.');
+     }
+    }else{
+     setNotice('جلسة الدخول غير متاحة أو انتهت؛ استخدمت المساعد المحلي. سجّل الدخول مجددًا لتفعيل المساعد السحابي.');
+    }
+   }else{
+    setNotice('أنت في الوضع المحلي. سجّل الدخول لتفعيل المساعد السحابي.');
+   }
+  }catch{
+   setNotice('تعذر الاتصال بالمساعد السحابي؛ استخدمت المساعد المحلي دون تعطيل المحادثة.');
+  }finally{
+   setMessages(prev=>[...prev,{role:'user',content:prompt,createdAt},{role:'assistant',content:reply,createdAt}]);
+   setBusy(false);
+  }
  }
  return <div className="assistant-dock">
   {open&&<section className="assistant-window" role="dialog" aria-label="مساعد Nasser Social AI">
    <div className="assistant-head">
-    <div className="assistant-identity"><span className="assistant-avatar"><Bot size={21}/></span><div><b>مساعد Nasser المحلي</b><small>{user?'مسجّل الدخول':'وضع محلي — دون تسجيل دخول'}</small></div></div>
+    <div className="assistant-identity"><span className="assistant-avatar"><Bot size={21}/></span><div><b>مساعد Nasser الذكي</b><small>{user?'مسجّل الدخول':'وضع محلي — دون تسجيل دخول'}</small></div></div>
     <div className="assistant-head-actions"><button className="assistant-close" type="button" aria-label="مسح سجل المحادثة" title="مسح سجل المحادثة" onClick={()=>{if(window.confirm('هل تريد مسح سجل المساعد المحفوظ على هذا الجهاز؟')){setMessages([{role:'assistant',content:'بدأنا محادثة جديدة. كيف أساعدك في إعداد المحتوى؟'}]);setNotice('تم مسح سجل المحادثة من هذا الجهاز.');}}}><Trash2 size={16}/></button><button className="assistant-close" type="button" aria-label="إغلاق المساعد" onClick={()=>setOpen(false)}><X size={18}/></button></div>
    </div>
-   <div className="assistant-intro"><Sparkles size={15}/> يعمل محليًا دون مفتاح API — لا ينشر ولا يغيّر إعدادات حساباتك.</div>
+   <div className="assistant-intro"><Sparkles size={15}/> يستخدم جلسة Supabase للمساعد السحابي عند تسجيل الدخول، ويعود للوضع المحلي عند الحاجة. لا ينشر ولا يغيّر إعدادات حساباتك.</div>
    <div className="assistant-messages" aria-live="polite">
     {messages.map((item,index)=><div className={`assistant-message ${item.role}`} key={`${item.createdAt??'welcome'}-${index}`}><div className="assistant-bubble"><span>{item.content}</span><small>{item.createdAt?new Date(item.createdAt).toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'}):'رسالة ترحيبية'}</small></div></div>)}
     {messages.length===1&&!busy&&<div className="assistant-suggestions" aria-label="اقتراحات للبدء">{assistantSuggestions.map(suggestion=><button type="button" key={suggestion} onClick={()=>setInput(suggestion)}>{suggestion}</button>)}</div>}
@@ -197,10 +223,10 @@ function AssistantDock({user}:{user:User|null}) {
     <textarea value={input} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();event.currentTarget.form?.requestSubmit();}}} placeholder="اكتب طلبك هنا..." rows={2} maxLength={2000}/>
     <button type="submit" aria-label="إرسال الرسالة" disabled={!input.trim()}><Send size={17}/></button>
    </form>
-   <div className="assistant-footnote">مساعد محلي قائم على قواعد وقوالب، وليس نموذجًا توليديًا. تحقق من المعلومات قبل النشر.</div>
+   <div className="assistant-footnote">مساعد هجين: معالجة سحابية بجلسة المستخدم عند توفرها، وبديل محلي عند تعذرها. لا يرسل رموز الجلسة ضمن بيانات الطلب ولا ينشر المحتوى.</div>
   </section>}
   <button className={`assistant-launch ${open?'is-open':''}`} type="button" onClick={()=>setOpen(value=>!value)} aria-expanded={open} aria-label={open?'إغلاق المساعد الذكي':'فتح المساعد الذكي'}>
-   {open?<X size={20}/>:<Bot size={21}/>}<span>{open?'إغلاق':'المساعد المحلي'}</span>
+   {open?<X size={20}/>:<Bot size={21}/>}<span>{open?'إغلاق':'المساعد الذكي'}</span>
   </button>
  </div>;
 }
