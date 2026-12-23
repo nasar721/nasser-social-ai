@@ -27,6 +27,7 @@ function getAuthRedirectUrl(): string {
 
 function readStored<T>(key:string, fallback:T):T { try { const raw=localStorage.getItem(key); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } }
 function draftStorageKey(owner:string){return owner==='anonymous'?'nsa_drafts':`nsa_drafts_user_${owner}`;}
+function workspaceStorageKey(prefix:string,owner:string){return owner==='anonymous'?prefix:`${prefix}_user_${owner}`;}
 const readFile = (file: File) => new Promise<string>((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result ?? '')); r.onerror = reject; r.readAsText(file); });
 function parseCSV(text: string): Post[] {
   const source = text.replace(/^\uFEFF/, '');
@@ -118,13 +119,16 @@ function localChatReply(prompt:string):string {
 export default function App(){
  const [active,setActive]=useState<string>(()=>{try{const saved=sessionStorage.getItem('nsa_active_page');return saved&&['نظرة عامة','تحليل المحتوى','منشئ المنشورات','التعليقات والجمهور','التقويم التحريري','التقارير','التكاملات','الإعدادات'].includes(saved)?saved:'نظرة عامة';}catch{return 'نظرة عامة';}});
  const [user,setUser]=useState<User|null>(null); const [authEmail,setAuthEmail]=useState(''); const [authBusy,setAuthBusy]=useState(false); const [cloudState,setCloudState]=useState('جارٍ التحقق من الاتصال السحابي...'); const [aiBusy,setAiBusy]=useState(false);
- const [posts,setPosts]=useState<Post[]>(()=>readStored<Post[]>('nsa_posts',[]));
- const [audienceComments,setAudienceComments]=useState<AudienceComment[]>(()=>readStored<AudienceComment[]>('nsa_audience_comments',[]));
+ const [posts,setPosts]=useState<Post[]>(()=>readStored<Post[]>('nsa_posts',[])); const [postsOwner,setPostsOwner]=useState('anonymous');
+ const [audienceComments,setAudienceComments]=useState<AudienceComment[]>(()=>readStored<AudienceComment[]>('nsa_audience_comments',[])); const [commentsOwner,setCommentsOwner]=useState('anonymous');
+ const activeWorkspaceOwner=user?.id??'anonymous';
  const [drafts,setDrafts]=useState<Draft[]>(()=>readStored<Draft[]>('nsa_drafts',[])); const [draftsOwner,setDraftsOwner]=useState('anonymous'); const activeDraftOwner=user?.id??'anonymous';
  const [title,setTitle]=useState(''); const [body,setBody]=useState(''); const [editingId,setEditingId]=useState<string|null>(null); const [query,setQuery]=useState(''); const [draftSearch,setDraftSearch]=useState(''); const [draftStatus,setDraftStatus]=useState('all'); const [draftSort,setDraftSort]=useState('newest'); const [message,setMessage]=useState('');
  const fileRef=useRef<HTMLInputElement>(null); const audienceFileRef=useRef<HTMLInputElement>(null);
- useEffect(()=>{localStorage.setItem('nsa_posts',JSON.stringify(posts));},[posts]);
- useEffect(()=>{localStorage.setItem('nsa_audience_comments',JSON.stringify(audienceComments));},[audienceComments]);
+ useEffect(()=>{if(postsOwner!==activeWorkspaceOwner)return;try{localStorage.setItem(workspaceStorageKey('nsa_posts',activeWorkspaceOwner),JSON.stringify(posts));}catch{setMessage('تعذر حفظ المنشورات محليًا؛ تحقق من مساحة التخزين.');}},[posts,postsOwner,activeWorkspaceOwner]);
+ useEffect(()=>{if(postsOwner===activeWorkspaceOwner)return;setPosts(readStored<Post[]>(workspaceStorageKey('nsa_posts',activeWorkspaceOwner),[]));setPostsOwner(activeWorkspaceOwner);},[activeWorkspaceOwner,postsOwner]);
+ useEffect(()=>{if(commentsOwner!==activeWorkspaceOwner)return;try{localStorage.setItem(workspaceStorageKey('nsa_audience_comments',activeWorkspaceOwner),JSON.stringify(audienceComments));}catch{setMessage('تعذر حفظ التعليقات محليًا؛ تحقق من مساحة التخزين.');}},[audienceComments,commentsOwner,activeWorkspaceOwner]);
+ useEffect(()=>{if(commentsOwner===activeWorkspaceOwner)return;setAudienceComments(readStored<AudienceComment[]>(workspaceStorageKey('nsa_audience_comments',activeWorkspaceOwner),[]));setCommentsOwner(activeWorkspaceOwner);},[activeWorkspaceOwner,commentsOwner]);
  useEffect(()=>{if(draftsOwner!==activeDraftOwner)return; try{localStorage.setItem(draftStorageKey(activeDraftOwner),JSON.stringify(drafts));}catch{setMessage('تعذر حفظ المسودات محليًا؛ تحقق من مساحة التخزين.');}},[drafts,draftsOwner,activeDraftOwner]);
   useEffect(()=>{if(draftsOwner===activeDraftOwner)return; setDrafts(readStored<Draft[]>(draftStorageKey(activeDraftOwner),[])); setDraftsOwner(activeDraftOwner); setEditingId(null); setTitle(''); setBody('');},[activeDraftOwner,draftsOwner]);
  useEffect(()=>{let alive=true; supabase.auth.getSession().then(({data})=>{if(alive){setUser(data.session?.user??null);setCloudState(data.session?.user?'متصل بالسحابة':'لم تسجل الدخول');}}); const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{setUser(session?.user??null);setCloudState(session?.user?'متصل بالسحابة':'لم تسجل الدخول');}); return ()=>{alive=false;subscription.unsubscribe();};},[]);
@@ -248,13 +252,16 @@ export default function App(){
 type AssistantMessage = { role: 'assistant' | 'user'; content: string; createdAt?: string };
 const assistantSuggestions = ['اقترح لي أفكار منشورات لهذا الأسبوع','اكتب لي منشورًا احترافيًا عن الذكاء الاصطناعي','راجع هذا النص وحسّن افتتاحيته'];
 function AssistantDock({user}:{user:User|null}) {
+ const activeOwner=user?.id??'anonymous';
  const [open,setOpen]=useState(false);
  const [input,setInput]=useState('');
  const [busy,setBusy]=useState(false);
  const [notice,setNotice]=useState('');
  const [messages,setMessages]=useState<AssistantMessage[]>(()=>readStored<AssistantMessage[]>('nsa_assistant_messages',[{role:'assistant',content:'مرحبًا! أنا مساعد Nasser الذكي. أساعدك في صناعة المحتوى عبر المساعد السحابي عند تسجيل الدخول، مع بديل محلي عند تعذر الاتصال.'}]));
+ const [messagesOwner,setMessagesOwner]=useState('anonymous');
  const endRef=useRef<HTMLDivElement|null>(null);
- useEffect(()=>{try{localStorage.setItem('nsa_assistant_messages',JSON.stringify(messages.slice(-81)));}catch{}},[messages]);
+ useEffect(()=>{if(messagesOwner!==activeOwner)return;try{localStorage.setItem(workspaceStorageKey('nsa_assistant_messages',activeOwner),JSON.stringify(messages.slice(-81)));}catch{}},[messages,messagesOwner,activeOwner]);
+ useEffect(()=>{if(messagesOwner===activeOwner)return;setMessages(readStored<AssistantMessage[]>(workspaceStorageKey('nsa_assistant_messages',activeOwner),[{role:'assistant',content:'مرحبًا! أنا مساعد Nasser الذكي. أساعدك في صناعة المحتوى عبر المساعد السحابي عند تسجيل الدخول، مع بديل محلي عند تعذر الاتصال.'}]));setMessagesOwner(activeOwner);setNotice('تم فتح سجل المساعد الخاص بمساحة العمل الحالية.');},[activeOwner,messagesOwner]);
  useEffect(()=>{if(open)endRef.current?.scrollIntoView({behavior:'smooth',block:'end'});},[messages,busy,open]);
  async function sendMessage(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
