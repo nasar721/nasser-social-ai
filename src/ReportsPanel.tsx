@@ -24,7 +24,7 @@ const provider = (v: string) => v === "meta" ? "Facebook" : v === "mastodon" ? "
 const labels: Record<string, string> = { published: "نُشر بنجاح", queued: "بانتظار الموعد", processing: "جارٍ النشر", failed: "فشل", ambiguous: "نتيجة غير مؤكدة — تحقق يدويًا", cancelled: "أُلغي" };
 const csvCell = (v: unknown) => {
   let s = String(v ?? "");
-  if (/^[\s]*[=+@]/.test(s) || /^[\s]*-[0-9]/.test(s)) s = "'" + s;
+  if (/^[\s]*[=+\-@]/.test(s)) s = "'" + s;
   return '"' + s.replace(/"/g, '""') + '"';
 };
 
