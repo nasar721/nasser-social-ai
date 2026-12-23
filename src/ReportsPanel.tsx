@@ -85,6 +85,36 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     shares: a.shares + (Number(p.metrics?.shares) || 0),
   }), { likes: 0, comments: 0, shares: 0 }), [periodPosts]);
   const engagement = totals.likes + totals.comments + totals.shares;
+  const metricRows = periodPosts.filter(p => p.metrics && ["likes", "comments", "shares"].some(key => Number.isFinite(Number(p.metrics?.[key]))));
+  const undatedCount = posts.length - posts.filter(p => p.published_at && Number.isFinite(new Date(p.published_at).getTime())).length;
+  const sourceBreakdown = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const post of periodPosts) {
+      const key = post.source === "manual_import" ? "استيراد يدوي" : post.source || "مصدر غير محدد";
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [periodPosts]);
+  const weeklyTrend = useMemo(() => {
+    const now = new Date();
+    const buckets = Array.from({ length: 7 }, (_, index) => {
+      const start = new Date(now);
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - (6 - index) * 7 - start.getDay());
+      const end = new Date(start);
+      end.setDate(end.getDate() + 7);
+      return { label: start.toLocaleDateString("ar", { day: "numeric", month: "short" }), start, end, count: 0, engagement: 0 };
+    });
+    for (const post of periodPosts) {
+      const time = post.published_at ? new Date(post.published_at) : null;
+      if (!time || !Number.isFinite(time.getTime())) continue;
+      const bucket = buckets.find(item => time >= item.start && time < item.end);
+      if (!bucket) continue;
+      bucket.count += 1;
+      bucket.engagement += (Number(post.metrics?.likes) || 0) + (Number(post.metrics?.comments) || 0) + (Number(post.metrics?.shares) || 0);
+    }
+    return buckets;
+  }, [periodPosts]);
   const topPosts = useMemo(() => [...periodPosts].sort((a, b) =>
     ((Number(b.metrics?.likes) || 0) + (Number(b.metrics?.comments) || 0) + (Number(b.metrics?.shares) || 0)) -
     ((Number(a.metrics?.likes) || 0) + (Number(a.metrics?.comments) || 0) + (Number(a.metrics?.shares) || 0))
@@ -139,6 +169,35 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       <article className="stat"><div className="stat-top">متوسط التفاعل <TrendingUp size={17}/></div><strong>{fmt(periodPosts.length ? Math.round(engagement / periodPosts.length) : 0)}</strong><small>لكل منشور</small></article>
       <article className="stat"><div className="stat-top">المسودات <Users size={17}/></div><strong>{fmt(draftsCount)}</strong><small>في مساحة العمل</small></article>
     </div>
+    <div className="panel">
+      <h3>جودة وتغطية البيانات</h3>
+      <div className="stats">
+        <article className="stat"><div className="stat-top">منشورات لها مؤشرات رقمية</div><strong>{fmt(metricRows.length)}</strong><small>من {fmt(periodPosts.length)} منشور في الفترة</small></article>
+        <article className="stat"><div className="stat-top">منشورات بلا تاريخ صالح</div><strong>{fmt(undatedCount)}</strong><small>من إجمالي الملفات المستوردة</small></article>
+        <article className="stat"><div className="stat-top">بلا مؤشرات رقمية</div><strong>{fmt(Math.max(0, periodPosts.length - metricRows.length))}</strong><small>لم تتضمن أرقام تفاعل قابلة للقراءة</small></article>
+        <article className="stat"><div className="stat-top">مصادر الاستيراد</div><strong>{fmt(sourceBreakdown.length)}</strong><small>أنواع مصادر ظاهرة في الفترة</small></article>
+      </div>
+      <p className="muted">قد تعني قيمة التفاعل صفرًا أن الملف لم يتضمن أرقامًا للمؤشر، وليس بالضرورة عدم حدوث تفاعل. راجع تغطية البيانات قبل مقارنة النتائج.</p>
+      {sourceBreakdown.length > 0 && <div className="post-list">{sourceBreakdown.map(([name, count]) => <article className="post-row" key={name}><b>{name}</b><small>{fmt(count)} منشور</small></article>)}</div>}
+    </div>
+
+    <div className="panel">
+      <h3>اتجاه المنشورات والتفاعل أسبوعيًا</h3>
+      <p className="muted">سبعة فواصل أسبوعية ضمن الفترة المحددة؛ الأسابيع بلا بيانات تظهر بصفر.</p>
+      <div className="report-trend">
+        {weeklyTrend.map(item => {
+          const max = Math.max(1, ...weeklyTrend.map(point => point.engagement));
+          const width = Math.round(item.engagement / max * 100);
+          return <div className="report-trend-row" key={item.label}>
+            <span>{item.label}</span>
+            <div className="report-trend-track"><i style={{ width: width + "%" }} /></div>
+            <b>{fmt(item.engagement)}</b>
+            <small>{fmt(item.count)} منشور</small>
+          </div>;
+        })}
+      </div>
+    </div>
+
     <div className="panel"><h3>تفصيل التفاعل المستورد</h3><div className="stats">
       {[["الإعجابات", totals.likes], ["التعليقات", totals.comments], ["المشاركات", totals.shares]].map(([name, value]) => <article className="stat" key={String(name)}><div className="stat-top">{name}</div><strong>{fmt(Number(value))}</strong></article>)}
     </div>{periodPosts.length === 0 && <p className="muted">لا توجد منشورات مؤرخة في الفترة المحددة؛ جرّب فترة أوسع أو استورد ملفًا.</p>}</div>
