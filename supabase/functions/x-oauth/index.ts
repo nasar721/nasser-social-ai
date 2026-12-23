@@ -62,10 +62,14 @@ async function callback(req: Request) {
   if (!code || !state || !CLIENT_ID || !CLIENT_SECRET || !SERVICE_KEY) { console.error("x-oauth callback: incomplete configuration or callback parameters", { hasCode: !!code, hasState: !!state, hasClientId: !!CLIENT_ID, hasClientSecret: !!CLIENT_SECRET, hasServiceKey: !!SERVICE_KEY }); return html("تعذر إكمال الربط: إعدادات OAuth غير مكتملة أو أن التفويض غير صالح.", 400); }
 
   const stateHash = await sha256Hex(state);
-  const { data: row, error } = await admin.from("x_oauth_states").select("user_id,code_verifier,expires_at").eq("state_hash", stateHash).maybeSingle();
+  // Atomically consume a valid, unexpired state so concurrent callbacks cannot reuse it.
+  const { data: row, error } = await admin.from("x_oauth_states")
+    .delete()
+    .eq("state_hash", stateHash)
+    .gt("expires_at", new Date().toISOString())
+    .select("user_id,code_verifier,expires_at")
+    .maybeSingle();
   if (error || !row) return html("انتهت صلاحية جلسة الربط أو سبق استخدامها. ابدأ الربط من التطبيق مجددًا.", 400);
-  await admin.from("x_oauth_states").delete().eq("state_hash", stateHash);
-  if (new Date(row.expires_at).getTime() < Date.now()) return html("انتهت صلاحية جلسة الربط. ابدأ الربط من التطبيق مجددًا.", 400);
 
   const tokenResponse = await tokenRequest(new URLSearchParams({
     grant_type: "authorization_code", code, redirect_uri: REDIRECT_URI,
