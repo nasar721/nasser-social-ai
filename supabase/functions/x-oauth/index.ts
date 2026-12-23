@@ -127,25 +127,40 @@ async function getCredential(accountId: string, userId: string) {
   if (error || !credential) return { error: "credentials_not_found" as const };
   if (credential.token_expires_at && new Date(credential.token_expires_at).getTime() < Date.now() + 60_000) {
     if (!credential.refresh_token || !CLIENT_ID || !CLIENT_SECRET) return { error: "token_expired" as const };
-    const response = await tokenRequest(new URLSearchParams({ grant_type: "refresh_token", refresh_token: credential.refresh_token, client_id: CLIENT_ID }));
-    if (!response.ok) return { error: "token_expired" as const };
+    const previousAccessToken = credential.access_token;
+    const previousRefreshToken = credential.refresh_token;
+    const response = await tokenRequest(new URLSearchParams({ grant_type: "refresh_token", refresh_token: previousRefreshToken, client_id: CLIENT_ID }));
+    if (!response.ok) {
+      // Another request may have completed and persisted a refresh while this request was in flight.
+      const { data: current } = await admin.from("x_credentials").select("*")
+        .eq("social_account_id", accountId).eq("user_id", userId).maybeSingle();
+      if (current && (!current.token_expires_at || new Date(current.token_expires_at).getTime() >= Date.now() + 60_000)) {
+        return { account, credential: current };
+      }
+      return { error: "token_expired" as const };
+    }
     const refreshed = await response.json();
     if (typeof refreshed.access_token !== "string" || !refreshed.access_token) return { error: "credential_refresh_failed" as const };
-    const { error: updateError } = await admin.from("x_credentials").update({
+    const next = {
       access_token: refreshed.access_token,
-      refresh_token: refreshed.refresh_token ?? credential.refresh_token,
+      refresh_token: refreshed.refresh_token ?? previousRefreshToken,
       token_expires_at: refreshed.expires_in ? new Date(Date.now() + Number(refreshed.expires_in) * 1000).toISOString() : null,
       scopes: typeof refreshed.scope === "string" ? refreshed.scope.split(" ") : credential.scopes,
       updated_at: new Date().toISOString(),
-    }).eq("social_account_id", accountId).eq("user_id", userId);
+    };
+    // Compare-and-swap: never overwrite credentials changed by a concurrent refresh or reconnect.
+    const { data: saved, error: updateError } = await admin.from("x_credentials").update(next)
+      .eq("social_account_id", accountId).eq("user_id", userId)
+      .eq("access_token", previousAccessToken).eq("refresh_token", previousRefreshToken)
+      .select("*").maybeSingle();
     if (updateError) return { error: "credential_refresh_failed" as const };
-    return { account, credential: {
-      ...credential,
-      access_token: refreshed.access_token,
-      refresh_token: refreshed.refresh_token ?? credential.refresh_token,
-      token_expires_at: refreshed.expires_in ? new Date(Date.now() + Number(refreshed.expires_in) * 1000).toISOString() : null,
-      scopes: typeof refreshed.scope === "string" ? refreshed.scope.split(" ") : credential.scopes,
-    } };
+    if (saved) return { account, credential: saved };
+    const { data: current } = await admin.from("x_credentials").select("*")
+      .eq("social_account_id", accountId).eq("user_id", userId).maybeSingle();
+    if (current && (!current.token_expires_at || new Date(current.token_expires_at).getTime() >= Date.now() + 60_000)) {
+      return { account, credential: current };
+    }
+    return { error: "credential_refresh_conflict" as const };
   }
   return { account, credential };
 }
