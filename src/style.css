@@ -260,3 +260,11 @@ footer{padding-top:30px;color:#8993a2}
  .stats{gap:7px}
  .stat strong{font-size:21px}
 }
+
+.keyword-row{display:grid;grid-template-columns:minmax(70px,110px) 1fr 28px;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid #edf0f4}
+.keyword-row b{font-size:11px;color:#344258}.keyword-row small{font-size:9px;color:#8c97a7;text-align:left}
+.keyword-track{height:8px;border-radius:20px;background:#f1f2f5;overflow:hidden}
+.keyword-track span{display:block;height:100%;min-width:3px;border-radius:20px;background:linear-gradient(90deg,#c49a55,#c52f3a)}
+.sentiment-list{display:grid;gap:10px;margin-top:15px}
+.sentiment-list>div{display:flex;align-items:center;justify-content:space-between;padding:12px 13px;border-radius:10px;background:#faf8f3;border:1px solid #eee7dc}
+.sentiment-list span{font-size:10px;color:#647187}.sentiment-list b{font-size:17px;color:#9a713c}
