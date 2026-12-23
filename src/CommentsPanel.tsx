@@ -9,7 +9,7 @@ const readComments = (key: string): CommentItem[] => {
     return Array.isArray(value) ? value.filter((item): item is CommentItem => !!item && typeof item.id === "string" && typeof item.text === "string") : [];
   } catch { return []; }
 };
-const questionPattern = /[؟?]|\b(كيف|متى|أين|لماذا|هل|ما|ماذا|كم)\b/u;
+const questionPattern = /[؟?]|(?:^|[^\p{L}\p{N}])(كيف|متى|أين|لماذا|هل|ما|ماذا|كم)(?=$|[^\p{L}\p{N}])/u;
 const positivePattern = /(شكرا|شكرًا|ممتاز|رائع|جميل|أحسنت|مفيد|أحببت|مبدع|بالتوفيق|👍|❤️|👏)/u;
 const negativePattern = /(سيئ|سيء|مشكلة|خطأ|غير صحيح|لا يعجب|مزعج|ضعيف|فاشل|👎)/u;
 function classify(text: string): Category {
@@ -18,7 +18,7 @@ function classify(text: string): Category {
   if (positivePattern.test(text)) return "إيجابي";
   return "عام";
 }
-const csvCell = (value: string) => { const safe = /^[\\s\\u0000-\\u001f]*[=+\\-@]/.test(value) ? "'" + value : value; return '"' + safe.replace(/"/g, '""') + '"'; };
+const csvCell = (value: string) => { const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(value) ? "'" + value : value; return '"' + safe.replace(/"/g, '""') + '"'; };
 
 export default function CommentsPanel({ ownerId }: { ownerId: string }) {
   const key = `nsa_audience_comments:${ownerId}`;
