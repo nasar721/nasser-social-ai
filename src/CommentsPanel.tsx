@@ -3,10 +3,9 @@ import { Download, MessageCircle, Search, Trash2, PlusCircle, ShieldCheck } from
 
 type CommentItem = { id: string; text: string; createdAt: string };
 type Category = "سؤال" | "يحتاج مراجعة" | "إيجابي" | "عام";
-const KEY = "nsa_audience_comments";
-const readComments = (): CommentItem[] => {
+const readComments = (key: string): CommentItem[] => {
   try {
-    const value = JSON.parse(localStorage.getItem(KEY) || "[]");
+    const value = JSON.parse(localStorage.getItem(key) || "[]");
     return Array.isArray(value) ? value.filter((item): item is CommentItem => !!item && typeof item.id === "string" && typeof item.text === "string") : [];
   } catch { return []; }
 };
@@ -19,17 +18,18 @@ function classify(text: string): Category {
   if (positivePattern.test(text)) return "إيجابي";
   return "عام";
 }
-const csvCell = (value: string) => '"' + value.replace(/"/g, '""') + '"';
+const csvCell = (value: string) => { const safe = /^[\\s\\u0000-\\u001f]*[=+\\-@]/.test(value) ? "'" + value : value; return '"' + safe.replace(/"/g, '""') + '"'; };
 
-export default function CommentsPanel() {
-  const [items, setItems] = useState<CommentItem[]>(readComments);
+export default function CommentsPanel({ ownerId }: { ownerId: string }) {
+  const key = `nsa_audience_comments:${ownerId}`;
+  const [items, setItems] = useState<CommentItem[]>(() => readComments(key));
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [notice, setNotice] = useState("أضف تعليقاتك أو الصقها، وسيجري فرز أولي محلي دون إرسالها إلى أي خدمة.");
   const persist = (next: CommentItem[]) => {
     setItems(next);
-    try { localStorage.setItem(KEY, JSON.stringify(next)); setNotice("حُفظت التعليقات على هذا الجهاز فقط."); }
+    try { localStorage.setItem(key, JSON.stringify(next)); setNotice("حُفظت التعليقات على هذا الجهاز فقط."); }
     catch { setNotice("تعذر الحفظ في تخزين المتصفح؛ صدّر نسخة CSV للاحتفاظ بالبيانات."); }
   };
   const add = () => {
