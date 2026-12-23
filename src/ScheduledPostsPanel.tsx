@@ -48,6 +48,8 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
   const [scheduledAt, setScheduledAt] = useState(() => localInputValue(new Date(Date.now() + 15 * 60000)));
   const [visibility, setVisibility] = useState<"unlisted" | "public">("unlisted");
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNotice, setAiNotice] = useState("");
   const [notice, setNotice] = useState("اختر حسابًا مرتبطًا، ثم راجع النص والموعد قبل الجدولة.");
   const activeAccount = accounts.find(account => account.id === accountId);
   const accountNames = useMemo(() => new Map(accounts.map(account => [account.id, account.display_name])), [accounts]);
@@ -80,6 +82,37 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
   }, [user?.id]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  async function generateWithAI() {
+    if (!user || !content.trim() || busy || aiBusy) {
+      if (!content.trim()) setAiNotice("اكتب فكرة أو مسودة أولًا ليحوّلها المساعد إلى منشور.");
+      return;
+    }
+    setAiBusy(true);
+    setAiNotice("جارٍ إعداد مسودة محسّنة... لن يتم نشرها تلقائيًا.");
+    try {
+      const { data, error } = await supabase.functions.invoke("content-assistant", {
+        body: {
+          task: "improve",
+          content: content.trim(),
+          audience: "الجمهور العام",
+          tone: "عربي واضح وجذاب ومحترم",
+        },
+      });
+      if (error || typeof data?.result !== "string" || !data.result.trim()) {
+        setAiNotice(data?.error === "openai_key_missing"
+          ? "مساعد الذكاء الاصطناعي غير مكتمل الإعداد على الخادم."
+          : "تعذر إعداد المسودة. تحقق من الاتصال ثم حاول مرة أخرى.");
+        return;
+      }
+      setContent(data.result.trim());
+      setAiNotice("أُعدّت المسودة. راجع النص وصحته قبل تأكيد الجدولة.");
+    } catch {
+      setAiNotice("تعذر الاتصال بمساعد المحتوى. لم يُرسل أي منشور.");
+    } finally {
+      setAiBusy(false);
+    }
+  }
 
   async function schedule() {
     if (!user || !activeAccount || !content.trim() || busy) return;
@@ -147,9 +180,15 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
             {accounts.map(account => <option key={account.id} value={account.id}>{providerLabel(account.provider)} — {account.display_name}</option>)}
           </select>
         </label>
-        <label>نص المنشور
-          <textarea value={content} onChange={event => setContent(event.target.value)} rows={5} maxLength={60000} placeholder="اكتب المنشور الذي تريد جدولته..." disabled={busy}/>
+        <label>فكرة المنشور أو نصه
+          <textarea value={content} onChange={event => { setContent(event.target.value); setAiNotice(""); }} rows={5} maxLength={60000} placeholder="اكتب فكرة المنشور أو مسودته..." disabled={busy || aiBusy}/>
         </label>
+        <div className="settings-actions">
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim()} onClick={() => void generateWithAI()}>
+            {aiBusy ? "جارٍ إعداد المسودة..." : "صياغة وتحسين بالذكاء الاصطناعي"}
+          </button>
+        </div>
+        {aiNotice && <p className="status" aria-live="polite">{aiNotice}</p>}
         {activeAccount?.provider === "mastodon" && <label>مستوى الظهور
           <select value={visibility} onChange={event => setVisibility(event.target.value as "unlisted" | "public")} disabled={busy}>
             <option value="unlisted">غير مدرج — الخيار الأكثر تحفظًا</option>
