@@ -13,11 +13,11 @@
 ## Frontend
 
 1. Copy `.env.example` to `.env.local`.
-2. Install dependencies with `npm install`.
+2. Install dependencies with `npm ci`.
 3. Run `npm run dev`.
 4. Build with `npm run build`.
 
-The current UI still stores imported posts and drafts in browser `localStorage`; cloud synchronization and the sign-in screen are not implemented yet.
+The current UI stores imported posts and drafts in browser `localStorage` and supports opt-in Supabase sign-in and draft synchronization. Confirm the exact frontend origin in Supabase Auth before testing magic-link or Google OAuth.
 
 ## AI function secrets
 
