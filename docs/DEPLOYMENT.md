@@ -12,6 +12,8 @@
 
 ## Frontend
 
+The configured production origin is `https://nasser-social-ai.vercel.app/`.
+
 1. Copy `.env.example` to `.env.local`.
 2. Install dependencies with `npm ci`.
 3. Run `npm run dev`.
