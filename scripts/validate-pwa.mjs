@@ -16,18 +16,20 @@ assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0, 'Manifest 
 
 for (const icon of manifest.icons) {
   assert.ok(icon.src && icon.type, 'Each icon needs src and type');
-  await readFile(`public/${icon.src.replace(/^\//, '')}`);
+  await readFile(`public/${icon.src.replace(/^\\//, '')}`);
 }
 
 assert.match(html, /rel=["']manifest["']/, 'HTML must link the web app manifest');
-assert.match(entry, /serviceWorker\.register/, 'App entry must register the service worker');
-assert.match(entry, /import\.meta\.env\.PROD/, 'Service worker registration must be production-only');
+assert.match(entry, /serviceWorker\\.register/, 'App entry must register the service worker');
+assert.match(entry, /import\\.meta\\.env\\.PROD/, 'Service worker registration must be production-only');
 
-assert.match(worker, /request\.method !== ['"]GET['"]/, 'Worker must not cache non-GET requests');
-assert.match(worker, /url\.origin !== self\.location\.origin/, 'Worker must bypass cross-origin requests');
+assert.match(worker, /request\\.method !== ['"]GET['"]/, 'Worker must not cache non-GET requests');
+assert.match(worker, /url\\.origin !== self\\.location\\.origin/, 'Worker must bypass cross-origin requests');
 for (const path of ['/api/', '/auth/', '/functions/', '/rest/v1/', '/storage/', '/realtime/']) {
   assert.ok(worker.includes(path), `Worker must bypass private/API path ${path}`);
 }
-assert.match(worker, /request\.destination/, 'Worker should limit runtime caching to static asset destinations');
+assert.match(worker, /url\\.pathname\\.startsWith\\('\\/assets\\/'\\)/, 'Runtime cache must be limited to fingerprinted assets');
+assert.match(worker, /private\\|no-store/, 'Worker must respect private/no-store cache directives');
+assert.doesNotMatch(worker, /request\\.destination\\].*image/, 'Arbitrary images must not be runtime-cached');
 
-console.log('PWA validation passed: manifest, icons, registration, and cache safety guards.');
+console.log('PWA validation passed: manifest, icon assets, production registration, and cache safety guards.');
