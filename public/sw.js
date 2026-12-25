@@ -32,7 +32,10 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => (await caches.match('/')) || Response.error())
+      fetch(request).catch(async () => {
+        const cache = await caches.open(CACHE_NAME);
+        return (await cache.match('/')) || Response.error();
+      })
     );
     return;
   }
@@ -41,16 +44,16 @@ self.addEventListener('fetch', (event) => {
   // user uploads, API responses, or responses marked private/no-store.
   if (url.pathname.startsWith('/assets/') &&
       ['script', 'style', 'font'].includes(request.destination)) {
-    event.respondWith(
-      caches.match(request).then(async (cached) => {
-        if (cached) return cached;
-        const response = await fetch(request);
-        if (response.ok && !isPrivateOrUncacheable(response)) {
-          const copy = response.clone();
-          event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)));
-        }
-        return response;
-      })
-    );
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+
+      const response = await fetch(request);
+      if (response.ok && !isPrivateOrUncacheable(response)) {
+        await cache.put(request, response.clone());
+      }
+      return response;
+    })());
   }
 });
