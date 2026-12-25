@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/android-capacitor-build-2026-12
+      - fix/android-oauth-deep-links-2026-12
   pull_request:
     branches:
       - feat/pwabuilder-integration-2026-12
+      - feat/android-capacitor-build-2026-12
   workflow_dispatch:
 
 permissions:
@@ -39,22 +41,47 @@ jobs:
       - name: Install Android SDK packages
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Install web dependencies
         run: npm ci
 
+      - name: Install pinned Capacitor packages
+        run: npm install --no-save --package-lock=false @capacitor/core@9.2.1 @capacitor/cli@9.2.1 @capacitor/android@9.2.1 @capacitor/app@9.2.1
+
       - name: Build web app
         run: npm run build
-
-      - name: Install pinned Capacitor packages
-        run: npm install --no-save --package-lock=false @capacitor/core@9.2.1 @capacitor/cli@9.2.1 @capacitor/android@9.2.1
 
       - name: Generate Android project
         run: npx cap add android
 
       - name: Sync Android project
         run: npx cap sync android
+
+      - name: Register Android OAuth deep link
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          source = manifest.read_text()
+          activity = re.search(r'<activity\\b[^>]*android:name="\\.MainActivity"[^>]*>', source)
+          if not activity:
+              raise SystemExit('MainActivity declaration not found in AndroidManifest.xml')
+          intent_filter = '''
+                  <intent-filter>
+                      <action android:name="android.intent.action.VIEW" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <category android:name="android.intent.category.BROWSABLE" />
+                      <data android:scheme="com.nasar721.nassersocialai" android:host="auth" android:path="/callback" />
+                  </intent-filter>'''
+          if 'android:scheme="com.nasar721.nassersocialai"' not in source:
+              source = source[:activity.end()] + intent_filter + source[activity.end():]
+              manifest.write_text(source)
+          PY
 
       - name: Build debug APK
         working-directory: android
