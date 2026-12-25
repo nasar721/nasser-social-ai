@@ -1,0 +1,29 @@
+# Android build (experimental)
+
+This branch adds a Capacitor Android wrapper for NASSER SOCIAL AI.
+
+## Build
+
+The GitHub Actions workflow `Android debug APK` installs the pinned Capacitor
+9.2.1 packages, creates the Android platform project, and builds a debug APK.
+The APK is uploaded as a workflow artifact named `nasser-social-ai-debug-apk`.
+
+## Important behavior and limits
+
+- The wrapper loads the existing HTTPS production web app at
+  `https://nasser-social-ai.vercel.app`. This preserves the current hosted
+  origin used by the app's Supabase authentication redirect configuration.
+- An internet connection is required. This is not an offline native bundle.
+- No OAuth callbacks, Supabase settings, access tokens, or platform integrations
+  are changed by this branch.
+- The debug APK is for device testing only. It is not a Play Store release and
+  is not signed with a release key.
+- Do not add a release keystore or signing credentials to the repository.
+- The Android project is generated in CI for this first build, so the APK is
+  delivered as an Actions artifact rather than committed generated files.
+
+Before a release build, validate Google/Facebook/X/Mastodon sign-in, external
+browser handoff, file selection, navigation/back behavior, and session
+persistence on a physical Android device. Then decide whether to move to a
+fully bundled offline-capable native build with a verified deep-link OAuth
+flow.
