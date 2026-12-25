@@ -42,7 +42,7 @@ Authentication URL Configuration > Redirect URLs allowlist. This is a required
 dashboard setting and is intentionally not changed by this repository workflow.
 Keep the existing Site URL and all existing redirect entries unchanged.
 
-After allowing the URI, rebuild and install the new debug APK. Test Google,
+After allowing the URI, rebuild and install the new debug APK. Confirm that the browser closes and the app becomes foregrounded after completing the provider sign-in. Test Google,
 Facebook, and email sign-in on-device. Provider-specific OAuth settings must
 continue to point to the existing Supabase callback endpoint; do not replace
 those provider callback URLs with the app URI.
