@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/android-capacitor-build-2026-12
+      - fix/android-oauth-deep-links-2026-12
   pull_request:
     branches:
       - feat/pwabuilder-integration-2026-12
+      - feat/android-capacitor-build-2026-12
   workflow_dispatch:
 
 permissions:
