@@ -39,8 +39,8 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'mastodon_not_connected');
   end if;
 
-  select cat.key as category, item->>'content' as content,
-         md5(item->>'content') as content_hash
+  select cat.key as category, trim(item->>'content') as content,
+         md5(trim(item->>'content')) as content_hash
   into v_item
   from private.adkar_source src
   cross join lateral jsonb_each(src.data) as cat(key, value)
@@ -49,22 +49,22 @@ begin
     and char_length(trim(item->>'content')) <= 500
     and not exists (
       select 1 from private.adkar_publish_log l
-      where l.content_hash = md5(item->>'content')
+      where l.content_hash = md5(trim(item->>'content'))
         and l.status in ('queued','published')
     )
   order by random()
   limit 1;
 
   if not found then
-    select cat.key as category, item->>'content' as content,
-           md5(item->>'content') as content_hash
+    select cat.key as category, trim(item->>'content') as content,
+           md5(trim(item->>'content')) as content_hash
     into v_item
     from private.adkar_source src
     cross join lateral jsonb_each(src.data) as cat(key, value)
     cross join lateral jsonb_array_elements(cat.value) as item
     where nullif(trim(item->>'content'), '') is not null
       and char_length(trim(item->>'content')) <= 500
-      and md5(item->>'content') <> coalesce(
+      and md5(trim(item->>'content')) <> coalesce(
         (select content_hash from private.adkar_publish_log
          where status = 'published' order by published_at desc nulls last limit 1), ''
       )
