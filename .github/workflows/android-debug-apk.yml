@@ -68,7 +68,7 @@ jobs:
           import re
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           source = manifest.read_text()
-          activity = re.search(r'<activity\\b[^>]*android:name="\\.MainActivity"[^>]*>', source)
+          activity = re.search(r'<activity\\b[^>]*android:name="[^"]*(?:MainActivity|BridgeActivity)"[^>]*>', source)
           if not activity:
               raise SystemExit('MainActivity declaration not found in AndroidManifest.xml')
           intent_filter = '''
