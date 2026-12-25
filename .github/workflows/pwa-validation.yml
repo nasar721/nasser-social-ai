@@ -28,5 +28,7 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Validate PWA manifest and cache safety
+        run: node scripts/validate-pwa.mjs
       - name: Build
         run: npm run build
