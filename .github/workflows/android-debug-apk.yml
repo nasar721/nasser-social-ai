@@ -50,7 +50,7 @@ jobs:
         run: npm ci
 
       - name: Install pinned Capacitor packages
-        run: npm install --no-save --package-lock=false @capacitor/core@9.2.1 @capacitor/cli@9.2.1 @capacitor/android@9.2.1 @capacitor/app@9.0.3
+        run: npm install --no-save --package-lock=false @capacitor/core@9.2.1 @capacitor/cli@9.2.1 @capacitor/android@9.2.1 @capacitor/app@9.0.3 @capacitor/browser@9.0.3
 
       - name: Build web app
         run: npm run build
