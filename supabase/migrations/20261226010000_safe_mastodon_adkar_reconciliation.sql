@@ -88,14 +88,16 @@ begin
 
   -- Consume a previously queued, unauthenticated /api/v2/instance lookup.
   if v_limit.request_id is not null then
-    select r.status_code, r.content, r.timed_out
+    select r.status_code, r.content, r.timed_out, r.error_msg
     into v_response
     from net._http_response r
     where r.id = v_limit.request_id;
 
     if found then
       v_detected_limit := null;
-      if v_response.status_code between 200 and 299 and not coalesce(v_response.timed_out, false) then
+      if v_response.status_code between 200 and 299
+         and not coalesce(v_response.timed_out, false)
+         and v_response.error_msg is null then
         begin
           v_status_config := v_response.content::jsonb;
           v_detected_limit :=
