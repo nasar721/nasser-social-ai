@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - feat/android-capacitor-build-2026-12
+  pull_request:
+    branches:
+      - feat/pwabuilder-integration-2026-12
   workflow_dispatch:
 
 permissions:
