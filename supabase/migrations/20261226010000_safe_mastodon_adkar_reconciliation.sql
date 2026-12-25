@@ -129,7 +129,7 @@ begin
           request_id = null,
           updated_at = now()
       where instance_url = v_account.instance_url;
-    elsif v_limit.requested_at < now() - interval '30 minutes' then
+    elsif coalesce(v_limit.requested_at, '-infinity'::timestamptz) < now() - interval '30 minutes' then
       -- The metadata lookup itself stalled; keep the conservative cached value.
       update private.mastodon_instance_limits
       set request_id = null,
