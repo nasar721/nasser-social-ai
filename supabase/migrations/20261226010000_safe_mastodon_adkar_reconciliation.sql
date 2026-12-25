@@ -43,9 +43,25 @@ begin
   -- Resolve every request for which a provider response has arrived.
   -- An ambiguous request is never resent; a late response can still resolve it.
   update private.adkar_publish_log l
-  set status = case when r.status_code between 200 and 299 then 'published' else 'failed' end,
+  set status = case
+        when r.status_code between 200 and 299
+          and not coalesce(r.timed_out, false)
+          and r.error_msg is null
+        then 'published'
+        when r.status_code between 400 and 499
+          and not coalesce(r.timed_out, false)
+          and r.error_msg is null
+        then 'failed'
+        else 'ambiguous'
+      end,
       http_status = r.status_code,
-      published_at = case when r.status_code between 200 and 299 then r.created else null end
+      published_at = case
+        when r.status_code between 200 and 299
+          and not coalesce(r.timed_out, false)
+          and r.error_msg is null
+        then r.created
+        else null
+      end
   from net._http_response r
   where l.request_id = r.id
     and l.status in ('queued','ambiguous');
