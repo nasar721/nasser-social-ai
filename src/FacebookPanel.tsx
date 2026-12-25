@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { CheckCircle2, Facebook, RefreshCw, ShieldCheck, Link2, Send, Eye } from 'lucide-react';
 import { supabase } from './supabase';
+import { getAuthRedirectUrl } from './authRedirect';
 
 const META_SCOPES = [
   'public_profile',
@@ -85,7 +86,7 @@ export default function FacebookPanel({ user }: { user: User | null }) {
       provider: 'facebook',
       options: {
         scopes: META_SCOPES,
-        redirectTo: `${window.location.origin}/`,
+        redirectTo: getAuthRedirectUrl(),
         queryParams: { auth_type: 'rerequest' },
       },
     });
