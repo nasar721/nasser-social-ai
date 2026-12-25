@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import type { User } from '@supabase/supabase-js';
 import { CheckCircle2, Facebook, RefreshCw, ShieldCheck, Link2, Send, Eye } from 'lucide-react';
 import { supabase } from './supabase';
@@ -82,19 +84,26 @@ export default function FacebookPanel({ user }: { user: User | null }) {
     }
     setBusy(true);
     setStatus('جارٍ تحويلك إلى Facebook لتجديد الموافقة على صلاحيات الصفحات...');
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'facebook',
-      options: {
-        scopes: META_SCOPES,
-        redirectTo: getAuthRedirectUrl(),
-        queryParams: { auth_type: 'rerequest' },
-      },
-    });
-    setBusy(false);
-    if (error) {
-      setStatus(error.message.toLowerCase().includes('manual')
-        ? 'يتطلب هذا المسار تفعيل ربط الهويات يدويًا في إعدادات Auth داخل Supabase.'
-        : 'تعذر بدء ربط Facebook. تحقق من تفعيل مزوّد Facebook وإعدادات التطبيق في Meta وSupabase.');
+    try {
+      const native = Capacitor.isNativePlatform();
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'facebook',
+        options: {
+          scopes: META_SCOPES,
+          redirectTo: getAuthRedirectUrl(),
+          skipBrowserRedirect: native,
+          queryParams: { auth_type: 'rerequest' },
+        },
+      });
+      if (error) throw error;
+      if (native && data.url) await Browser.open({ url: data.url });
+      else if (native && !data.url) throw new Error('لم يُرجع خادم المصادقة رابط تسجيل الدخول.');
+    } catch (error) {
+      setStatus(error instanceof Error
+        ? 'تعذر بدء ربط Facebook: ' + error.message
+        : 'تعذر بدء ربط Facebook. تحقق من إعدادات Meta وSupabase.');
+    } finally {
+      setBusy(false);
     }
   }
 
