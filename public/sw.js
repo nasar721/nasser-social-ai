@@ -1,6 +1,11 @@
-const CACHE_NAME = 'nasser-social-shell-v1';
+const CACHE_NAME = 'nasser-social-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 const PRIVATE_PATHS = ['/api/', '/auth/', '/functions/', '/rest/v1/', '/storage/', '/realtime/'];
+
+function isPrivateOrUncacheable(response) {
+  const cacheControl = response.headers.get('Cache-Control') || '';
+  return /(?:^|,)\s*(?:private|no-store)\b/i.test(cacheControl);
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)));
@@ -27,26 +32,25 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
-        }
-        return response;
-      }).catch(async () => (await caches.match('/')) || Response.error())
+      fetch(request).catch(async () => (await caches.match('/')) || Response.error())
     );
     return;
   }
 
-  if (['script', 'style', 'image', 'font'].includes(request.destination)) {
+  // Vite's fingerprinted production assets only; never cache arbitrary images,
+  // user uploads, API responses, or responses marked private/no-store.
+  if (url.pathname.startsWith('/assets/') &&
+      ['script', 'style', 'font'].includes(request.destination)) {
     event.respondWith(
-      caches.match(request).then((cached) => cached || fetch(request).then((response) => {
-        if (response.ok) {
+      caches.match(request).then(async (cached) => {
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok && !isPrivateOrUncacheable(response)) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)));
         }
         return response;
-      }))
+      })
     );
   }
 });
