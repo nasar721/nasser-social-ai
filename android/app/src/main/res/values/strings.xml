@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Nasser Social AI</string>
+    <string name="title_activity_main">Nasser Social AI</string>
+    <string name="package_name">com.nasser.socialai</string>
+    <string name="custom_url_scheme">com.nasser.socialai</string>
+</resources>
