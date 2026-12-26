@@ -1,0 +1,35 @@
+name: "تقرير مشكلة"
+description: "الإبلاغ عن خطأ قابل لإعادة الإنتاج"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: وصف المشكلة
+      description: ما الذي حدث؟
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: خطوات إعادة المشكلة
+      placeholder: "1. افتح ...\n2. اختر ...\n3. لاحظ ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: السلوك المتوقع
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: البيئة والإصدار
+      placeholder: "المتصفح/النظام/إصدار التطبيق"
+  - type: textarea
+    id: logs
+    attributes:
+      label: السجلات أو لقطات الشاشة
+      description: احذف أي كلمات مرور أو رموز وصول قبل الإرسال.
