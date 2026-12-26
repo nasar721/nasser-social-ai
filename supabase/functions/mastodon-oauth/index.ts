@@ -21,6 +21,7 @@ const ALLOWED_ORIGINS = new Set([
   "http://localhost:3000",
   "https://localhost",
   "http://localhost",
+  "capacitor://localhost",
 ]);
 
 const allowedInstances = new Set(
