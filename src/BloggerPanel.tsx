@@ -132,9 +132,14 @@ export default function BloggerPanel({ user }: { user: User | null }) {
                 <h4 style={{ margin: '0 0 6px' }}>{post.title}</h4>
                 {post.publishedAt && <small className="muted">{post.publishedAt}</small>}
                 {post.summary && <p style={{ margin: '8px 0', lineHeight: 1.7 }}>{post.summary}</p>}
-                <a href={post.link} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  فتح المقال <ExternalLink size={14} />
-                </a>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <a href={post.link} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    فتح المقال <ExternalLink size={14} />
+                  </a>
+                  <button className="outline" type="button" onClick={() => void importToLibrary(post)} disabled={savingId === post.id || importedIds.includes(post.id)}>
+                    {savingId === post.id ? 'جارٍ الاستيراد...' : importedIds.includes(post.id) ? 'مضاف إلى المكتبة' : 'استيراد إلى مكتبة المسودات'}
+                  </button>
+                </div>
               </article>
             ))}
             {(!result.posts || result.posts.length === 0) && <p className="muted">لم يعثر الموجز على مقالات منشورة.</p>}
