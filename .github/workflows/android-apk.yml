@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - build/android-mainline-oauth-2026-12
   pull_request:
     branches:
