@@ -20,6 +20,9 @@ const ALLOWED_ORIGINS = new Set([
   "https://nasser-social-khj04v5um-nasar721.vercel.app",
   "http://localhost:5173",
   "http://127.0.0.1:5173",
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
 ]);
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {

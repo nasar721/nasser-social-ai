@@ -1,6 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+import { getAuthRedirectUrl } from './authRedirect';
 const MastodonPanel = lazy(() => import('./MastodonPanel'));
 const XPanel = lazy(() => import('./XPanel'));
 const FacebookPanel = lazy(() => import('./FacebookPanel'));
@@ -16,13 +20,6 @@ type Draft = { id: string; title: string; body: string; status: 'draft' | 'ready
 const nav = [['نظرة عامة',LayoutDashboard],['مساعد المحتوى',Bot],['تحليل المحتوى',BarChart3],['منشئ المنشورات',WandSparkles],['التعليقات والجمهور',MessageCircle],['التقويم التحريري',CalendarDays],['التقارير',FileText],['التكاملات',Link2],['الإعدادات',Settings]] as const;
 const starterIdeas = ['قصة قصيرة من واقع العمل تحمل درسًا عمليًا','سؤال تفاعلي يفتح نقاشًا محترمًا مع الجمهور','معلومة مفيدة مرتبطة بمجال اهتمام متابعيك'];
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
-function getAuthRedirectUrl(): string {
-  const origin = window.location.origin;
-  const configured = import.meta.env.VITE_AUTH_REDIRECT_URL?.trim();
-  if (configured) return configured;
-  return `${origin}/`;
-}
-
 function readStored<T>(key:string, fallback:T):T { try { const raw=localStorage.getItem(key); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } }
 const readFile = (file: File) => new Promise<string>((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result ?? '')); r.onerror = reject; r.readAsText(file); });
 function parseCSV(text: string): Post[] {
@@ -120,6 +117,39 @@ export default function App(){
  const loadOwnerData=<T,>(scopedKey:string,legacyKey:string):T=>{const scoped=readStored<T|null>(scopedKey,null);if(scoped!==null)return scoped; if(nextOwner==='guest'){const legacy=readStored<T|null>(legacyKey,null);if(legacy!==null){try{localStorage.setItem(scopedKey,JSON.stringify(legacy));localStorage.removeItem(legacyKey);}catch{}return legacy;}}return (Array.isArray([])?[]:null) as T;};
  const nextPosts=loadOwnerData<Post[]>(`nsa_posts:${nextOwner}`,'nsa_posts');const nextDrafts=loadOwnerData<Draft[]>(`nsa_drafts:${nextOwner}`,'nsa_drafts');postsRef.current=nextPosts;draftsRef.current=nextDrafts;setPosts(nextPosts);setDrafts(nextDrafts);storageOwnerRef.current=nextOwner;setStorageOwner(nextOwner);setTitle('');setBody('');setEditingId(null);hydratedRef.current=true;setSessionReady(true);
  }setUser(session?.user??null);setCloudState(session?.user?'متصل بالسحابة':'لم تسجل الدخول');};supabase.auth.getSession().then(({data})=>{if(alive)applySession(data.session);});const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{if(alive)applySession(session);});return()=>{alive=false;subscription.unsubscribe();};},[]);
+ useEffect(()=>{
+  let alive=true;
+  let removeListener:(()=>void)|undefined;
+  const processAuthUrl=async(rawUrl:string)=>{
+   let callback:URL;
+   try{callback=new URL(rawUrl);}catch{return;}
+   if(callback.protocol!=='com.nasar721.nassersocialai:')return;
+   void Browser.close().catch(()=>undefined);
+   const code=callback.searchParams.get('code');
+   const tokenHash=callback.searchParams.get('token_hash');
+   const otpType=callback.searchParams.get('type');
+   const hash=new URLSearchParams(callback.hash.replace(/^#/,''));
+   const errorMessage=callback.searchParams.get('error_description')||callback.searchParams.get('error');
+   if(errorMessage){if(alive)setMessage('تعذر إكمال تسجيل الدخول: '+errorMessage);return;}
+   if(callback.searchParams.get('provider')==='x'&&callback.searchParams.get('connected')==='1'){
+    if(alive)setMessage('تم ربط حساب X بنجاح.');
+    window.location.reload();
+    return;
+   }
+   let error:null|{message:string}=null;
+   if(code){({error}=await supabase.auth.exchangeCodeForSession(code));}
+   else if(tokenHash&&otpType){({error}=await supabase.auth.verifyOtp({token_hash:tokenHash,type:otpType as 'magiclink'}));}
+   else if(hash.get('access_token')&&hash.get('refresh_token')){
+    ({error}=await supabase.auth.setSession({access_token:hash.get('access_token')!,refresh_token:hash.get('refresh_token')!}));
+   }else return;
+   if(alive&&error)setMessage('تعذر إكمال تسجيل الدخول: '+error.message);
+  };
+  void CapacitorApp.addListener('appUrlOpen',({url})=>{void processAuthUrl(url);}).then(handle=>{
+   if(alive)removeListener=()=>{void handle.remove();};else void handle.remove();
+  }).catch(error=>console.warn('Android auth callback listener failed:',error));
+  void CapacitorApp.getLaunchUrl().then(launch=>{if(launch?.url)void processAuthUrl(launch.url);}).catch(error=>console.warn('Android launch URL check failed:',error));
+  return()=>{alive=false;removeListener?.();};
+ },[]);
  useEffect(()=>{if(!user)return; let alive=true; (async()=>{setCloudState('جارٍ تحميل المسودات السحابية...'); const {data,error}=await supabase.from('content_drafts').select('id,title,body,status,updated_at,planned_for').order('updated_at',{ascending:false}); if(!alive)return; if(error){setCloudState('تعذر تحميل المسودات السحابية');setMessage('تعذر تحميل المسودات: '+error.message);return;} const remote=(data||[]).map((d:any)=>({id:d.id,title:d.title,body:d.body,status:(d.status==='ready'?'ready':'draft') as Draft['status'],updatedAt:d.updated_at,plannedFor:d.planned_for??null})); setDrafts(prev=>{const map=new Map(prev.map(d=>[d.id,d])); for(const d of remote){const local=map.get(d.id); if(!local||new Date(d.updatedAt).getTime()>new Date(local.updatedAt).getTime())map.set(d.id,d);} return [...map.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));}); setCloudState('تم تحميل السحابة مع الحفاظ على النسخ المحلية الأحدث');})(); return ()=>{alive=false;};},[user?.id]);
  useEffect(()=>{if(active==='مساعد المحتوى')setAssistantOpen(true);},[active]);
  const totals=useMemo(()=>posts.reduce((a,p)=>({likes:a.likes+(p.metrics?.likes||0),comments:a.comments+(p.metrics?.comments||0),shares:a.shares+(p.metrics?.shares||0)}),{likes:0,comments:0,shares:0}),[posts]);
@@ -130,7 +160,7 @@ export default function App(){
  const visibleDrafts=useMemo(()=>{const term=draftSearch.trim().toLocaleLowerCase();const list=drafts.filter(d=>(draftStatus==='all'||d.status===draftStatus)&&(!term||d.title.toLocaleLowerCase().includes(term)||d.body.toLocaleLowerCase().includes(term)));return list.sort((a,b)=>draftSort==='oldest'?a.updatedAt.localeCompare(b.updatedAt):draftSort==='scheduled'?(a.plannedFor||'9999').localeCompare(b.plannedFor||'9999'):b.updatedAt.localeCompare(a.updatedAt));},[drafts,draftSearch,draftStatus,draftSort]);
  async function importFile(file?:File){if(!file)return;if(file.size>MAX_IMPORT_BYTES){setMessage('حجم الملف يتجاوز الحد المسموح (10 ميغابايت).');return;}const ownerAtStart=storageOwnerRef.current;try{const raw=await readFile(file);if(storageOwnerRef.current!==ownerAtStart){setMessage('تغير الحساب أثناء قراءة الملف؛ أُلغيت عملية الاستيراد لحماية بيانات الحسابات.');return;}let imported:Post[]=[];if(file.name.toLowerCase().endsWith('.json')){const parsed=JSON.parse(raw);const arr=Array.isArray(parsed)?parsed:(parsed.data||parsed.posts||parsed);if(!Array.isArray(arr))throw new Error('صيغة JSON غير مدعومة');imported=arr.map((p:any,i:number)=>({id:String(p.id||`json-${Date.now()}-${i}`),body:String(p.message||p.text||p.content||p.body||''),published_at:p.created_time||p.date||p.published_at,permalink:p.permalink_url||p.permalink,metrics:{likes:Number(p.likes?.summary?.total_count??p.likes??0)||0,comments:Number(p.comments?.summary?.total_count??p.comments??0)||0,shares:Number(p.shares?.count??p.shares??0)||0},source:'manual_import'})).filter(p=>p.body);}else imported=parseCSV(raw);if(!imported.length)throw new Error('لم نعثر على منشورات. تأكد من وجود عمود للنص مثل message أو text أو content.');if(storageOwnerRef.current!==ownerAtStart){setMessage('تغير الحساب أثناء قراءة الملف؛ أُلغيت عملية الاستيراد لحماية بيانات الحسابات.');return;}const known=new Set(postsRef.current.map(p=>p.permalink||`${p.published_at||''}|${p.body.trim()}`));const unique=imported.filter(p=>{const key=p.permalink||`${p.published_at||''}|${p.body.trim()}`;if(known.has(key))return false;known.add(key);return true;});if(storageOwnerRef.current!==ownerAtStart)return;postsRef.current=[...unique,...postsRef.current];setPosts(prev=>storageOwnerRef.current===ownerAtStart?[...unique,...prev]:prev);setMessage(unique.length?`تم استيراد ${unique.length} منشورًا جديدًا، وتجاوز ${imported.length-unique.length} مكررًا.`:'كل المنشورات في الملف موجودة مسبقًا.');setActive('تحليل المحتوى');}catch(e){setMessage(e instanceof Error?e.message:'تعذر قراءة الملف.');}}
  async function saveDraft(){if(!body.trim()){setMessage('اكتب محتوى المسودة أولًا.');return;}const d:Draft={id:(user&&editingId&&!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(editingId))?crypto.randomUUID():(editingId||crypto.randomUUID()),title:title.trim()||'مسودة جديدة',body:body.trim(),status:'draft',updatedAt:new Date().toISOString()};setDrafts(prev=>editingId?prev.map(x=>x.id===editingId?d:x):[d,...prev]);if(user){const payload={id:d.id,user_id:user.id,title:d.title,body:d.body,status:d.status,planned_for:d.plannedFor??null,updated_at:d.updatedAt};const result=await supabase.from('content_drafts').upsert(payload,{onConflict:'id'});if(result.error)setMessage('حُفظت محليًا، لكن تعذرت المزامنة: '+result.error.message);else setMessage('حُفظت المسودة وتزامنت مع السحابة.');}else setMessage('حُفظت المسودة على هذا الجهاز. سجّل الدخول لمزامنتها سحابيًا.');setTitle('');setBody('');setEditingId(null);}
- async function sendGoogleLogin(){setAuthBusy(true);const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:getAuthRedirectUrl()}});setAuthBusy(false);if(error)setMessage('تعذر بدء تسجيل الدخول عبر Google: '+error.message);}
+ async function sendGoogleLogin(){setAuthBusy(true);try{const native=Capacitor.isNativePlatform();const {data,error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:getAuthRedirectUrl(),skipBrowserRedirect:native}});if(error)throw error;if(native&&data.url)await Browser.open({url:data.url});else if(native&&!data.url)throw new Error('لم يُرجع خادم المصادقة رابط تسجيل الدخول.');}catch(error){setMessage('تعذر بدء تسجيل الدخول عبر Google: '+(error instanceof Error?error.message:'خطأ غير معروف'));}finally{setAuthBusy(false);}}
  async function sendMagicLink(){if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail)){setMessage('أدخل بريدًا إلكترونيًا صحيحًا.');return;}setAuthBusy(true);const {error}=await supabase.auth.signInWithOtp({email:authEmail,options:{emailRedirectTo:getAuthRedirectUrl()}});setAuthBusy(false);setMessage(error?'تعذر إرسال رابط الدخول: '+error.message:'أرسلنا رابط دخول إلى بريدك. افتحه على هذا الجهاز لإكمال تسجيل الدخول.');}
  async function logout(){await supabase.auth.signOut();setMessage('تم تسجيل الخروج.');}
  async function runAI(task:'improve'|'ideas'|'shorten'|'hooks'|'proofread'){

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { CheckCircle2, Facebook, RefreshCw, ShieldCheck, Link2, Send, Eye } from 'lucide-react';
 import { supabase } from './supabase';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
+import { getAuthRedirectUrl } from './authRedirect';
 
 const META_SCOPES = [
   'public_profile',
@@ -81,14 +84,26 @@ export default function FacebookPanel({ user }: { user: User | null }) {
     }
     setBusy(true);
     setStatus('جارٍ تحويلك إلى Facebook لتجديد الموافقة على صلاحيات الصفحات...');
-    const { error } = await supabase.auth.signInWithOAuth({
+    const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'facebook',
       options: {
         scopes: META_SCOPES,
-        redirectTo: `${window.location.origin}/`,
+        redirectTo: getAuthRedirectUrl(),
         queryParams: { auth_type: 'rerequest' },
+        skipBrowserRedirect: Capacitor.isNativePlatform(),
       },
     });
+    if (!error && Capacitor.isNativePlatform() && data.url) {
+      try {
+        await Browser.open({ url: data.url });
+      } catch {
+        setBusy(false);
+        setStatus('تعذر فتح نافذة Facebook الآمنة. أعد المحاولة.');
+        return;
+      }
+    } else if (!error && !Capacitor.isNativePlatform() && data.url) {
+      window.location.assign(data.url);
+    }
     setBusy(false);
     if (error) {
       setStatus(error.message.toLowerCase().includes('manual')
