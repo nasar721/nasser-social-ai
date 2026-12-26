@@ -224,3 +224,23 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  .blogger-import{flex:1;justify-content:center}
 }
 @media(prefers-reduced-motion:reduce){.blogger-spinning{animation:none}.blogger-post{transition:none}}
+
+
+/* Blogger thumbnails and compact integration accordions */
+.blogger-image-wrap,.blogger-image-placeholder{width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:10px;margin-bottom:12px;background:#f2f5f8}
+.blogger-image-wrap img{display:block;width:100%;height:100%;object-fit:cover}
+.blogger-image-placeholder{display:flex;align-items:center;justify-content:center;gap:8px;color:#8994a3;font-size:10px}
+.integration-accordion-list{display:grid;gap:10px;margin:0 0 16px}
+.integration-accordion{overflow:hidden;border:1px solid #e4e9f0;border-radius:13px;background:#fff;box-shadow:0 6px 20px #182b4507}
+.integration-accordion>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:66px;padding:13px 17px;cursor:pointer;list-style:none}
+.integration-accordion>summary::-webkit-details-marker{display:none}
+.integration-accordion>summary::after{content:"⌄";display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border-radius:8px;background:#f4f6f9;color:#7a8798;font-size:17px;transition:transform .18s ease}
+.integration-accordion[open]>summary::after{transform:rotate(180deg)}
+.integration-accordion>summary:hover{background:#fbfcfe}
+.integration-accordion-copy{display:grid;gap:3px;min-width:0}
+.integration-accordion-copy b{font-size:12px;color:#24354d}
+.integration-accordion-copy small{font-size:10px;color:#8793a3}
+.integration-accordion-action{margin-inline-start:auto;color:#98713f;font-size:10px;white-space:nowrap}
+.integration-accordion-content{padding:0 10px 10px;border-top:1px solid #edf0f4}
+.integration-accordion-content>.panel{margin-top:10px}
+@media(max-width:520px){.integration-accordion>summary{min-height:60px;padding:11px 12px}.integration-accordion-action{font-size:9px}.integration-accordion-content{padding:0 7px 7px}.blogger-image-wrap,.blogger-image-placeholder{aspect-ratio:16/10}}
