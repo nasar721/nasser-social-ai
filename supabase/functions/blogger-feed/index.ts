@@ -22,18 +22,13 @@ function corsHeadersFor(origin: string | null) {
   return headers;
 }
 
-function xmlText(value: string): string {
+function decodeEntities(value: string): string {
   return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|h[1-6]|li|blockquote|section|article|tr)>/gi, "\n")
-    .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
     .replace(/&#(\d+);/g, (_, n) => {
       const codePoint = Number(n);
       return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff &&
@@ -46,13 +41,42 @@ function xmlText(value: string): string {
       return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff &&
         !(codePoint >= 0xd800 && codePoint <= 0xdfff)
         ? String.fromCodePoint(codePoint)
-        : "";
+        : ""
     })
+    .replace(/&amp;/gi, "&");
+}
+
+function xmlText(value: string): string {
+  let decoded = value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  // Blogger's RSS description contains HTML escaped as XML text; decode before stripping tags.
+  decoded = decodeEntities(decodeEntities(decoded));
+  return decoded
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|h[1-6]|li|blockquote|section|article|tr)>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function extractImage(raw: string): string | undefined {
+  const decoded = decodeEntities(decodeEntities(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")));
+  const matches = [
+    ...decoded.matchAll(/(?:src|data-src)\s*=\s*["']([^"']+)["']/gi),
+    ...decoded.matchAll(/<(?:media:content|enclosure)\b[^>]*\b(?:url|href)\s*=\s*["']([^"']+)["']/gi),
+  ];
+  for (const match of matches) {
+    const candidate = (match[1] ?? "").split(",")[0].trim();
+    try {
+      const url = new URL(candidate);
+      const hostAllowed = url.hostname === "blogger.googleusercontent.com" ||
+        url.hostname.endsWith(".bp.blogspot.com");
+      if (url.protocol === "https:" && hostAllowed) return url.href;
+    } catch { /* ignore invalid image URLs */ }
+  }
+  return undefined;
 }
 
 function tag(item: string, name: string): string {
@@ -106,8 +130,8 @@ Deno.serve(async (req: Request) => {
         title: xmlText(tag(item, "title")),
         publishedAt: xmlText(tag(item, "pubDate")),
         link,
-        // Preserve the full text available in Blogger's RSS description.
-        // The upstream feed itself is capped at 1 MiB and the UI preview is visually clamped.
+        imageUrl: extractImage(tag(item, "description")) ?? extractImage(tag(item, "content:encoded")),
+        // Preserve the full readable text while extracting the first trusted Blogger image separately.
         summary: xmlText(tag(item, "description")),
       };
     }).filter((post) => post.title && post.link);
