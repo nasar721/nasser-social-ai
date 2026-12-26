@@ -9,6 +9,7 @@ type BloggerPost = {
   publishedAt: string;
   link: string;
   summary: string;
+  imageUrl?: string;
 };
 
 type BloggerResult = {
@@ -28,6 +29,16 @@ export default function BloggerPanel({ user }: { user: User | null }) {
   const [message, setMessage] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [importedIds, setImportedIds] = useState<string[]>([]);
+
+  const isTrustedImage = (value?: string) => {
+    if (!value) return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && (url.hostname === 'blogger.googleusercontent.com' || url.hostname.endsWith('.bp.blogspot.com'));
+    } catch {
+      return false;
+    }
+  };
 
   const importToLibrary = useCallback(async (post: BloggerPost) => {
     if (!user) {
@@ -129,6 +140,16 @@ export default function BloggerPanel({ user }: { user: User | null }) {
           <div style={{ display: 'grid', gap: 10 }}>
             {(result.posts ?? []).map(post => (
               <article key={post.id} style={{ border: '1px solid var(--border, #e5e7eb)', borderRadius: 12, padding: 14 }}>
+                {isTrustedImage(post.imageUrl) && (
+                  <img
+                    src={post.imageUrl}
+                    alt={post.title ? `صورة مقال: ${post.title}` : 'صورة المقال'}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    style={{ display: 'block', width: '100%', maxHeight: 240, objectFit: 'cover', borderRadius: 9, marginBottom: 12, background: 'var(--surface, #f3f4f6)' }}
+                  />
+                )}
                 <h4 style={{ margin: '0 0 6px' }}>{post.title}</h4>
                 {post.publishedAt && <small className="muted">{post.publishedAt}</small>}
                 {post.summary && <p style={{ margin: '8px 0', lineHeight: 1.7 }}>{post.summary}</p>}
