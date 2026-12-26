@@ -10,9 +10,14 @@ const SCOPES = "tweet.read tweet.write users.read offline.access";
 const APP_URL = "https://nasser-social-ai.vercel.app";
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", { auth: { persistSession: false, autoRefreshToken: false } });
-// Requests are still authenticated with a Supabase bearer token in requireUser().
+const ALLOWED_ORIGINS = new Set([
+  APP_URL,
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
+]);
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": APP_URL,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
@@ -288,10 +293,22 @@ async function runScheduledAutomation() {
         continue;
       }
       const ambiguous = response.status >= 500;
+      const rawReason = [
+        payload?.title,
+        payload?.detail,
+        ...(Array.isArray(payload?.errors) ? payload.errors.map((item: { message?: unknown }) => item?.message) : []),
+      ].filter((value): value is string => typeof value === "string" && value.trim()).join(" ");
+      const safeReason = rawReason
+        .replace(/Bearer\\s+[A-Za-z0-9._~+\\/-]+=*/gi, "[redacted]")
+        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, "[redacted-email]")
+        .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
+        .replace(/\\s+/g, " ")
+        .trim()
+        .slice(0, 180);
       await admin.from("x_adkar_queue").update({
         status: ambiguous ? "ambiguous" : "failed",
         http_status: response.status,
-        error_code: `x_api_${response.status}`,
+        error_code: `x_api_${response.status}${safeReason ? `: ${safeReason}` : ""}`,
       }).eq("id", queued.id).eq("status", "processing");
       await pauseAutomation(setting.social_account_id, setting.user_id,
         ambiguous ? "ambiguous_publish_result" : response.status === 429 ? "x_rate_limited" : "x_publish_failed");
@@ -307,7 +324,7 @@ async function runScheduledAutomation() {
   return json({ success: true, published, skipped, paused });
 }
 
-Deno.serve(async (req: Request) => {
+async function handleRequest(req: Request) {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const url = new URL(req.url);
   if (url.pathname.endsWith("/callback") && req.method === "GET") return await callback(req);
@@ -479,4 +496,20 @@ Deno.serve(async (req: Request) => {
   }
 
   return json({ error: "unknown_action" }, 400);
+}
+
+Deno.serve(async (req: Request) => {
+  const origin = req.headers.get("Origin");
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    return new Response("origin_not_allowed", { status: 403, headers: { "Vary": "Origin" } });
+  }
+  const response = await handleRequest(req);
+  const headers = new Headers(response.headers);
+  if (origin) headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Vary", "Origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 });
