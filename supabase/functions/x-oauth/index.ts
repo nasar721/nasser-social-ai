@@ -299,10 +299,10 @@ async function runScheduledAutomation() {
         ...(Array.isArray(payload?.errors) ? payload.errors.map((item: { message?: unknown }) => item?.message) : []),
       ].filter((value): value is string => typeof value === "string" && value.trim()).join(" ");
       const safeReason = rawReason
-        .replace(/Bearer\\s+[A-Za-z0-9._~+\\/-]+=*/gi, "[redacted]")
-        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, "[redacted-email]")
-        .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-        .replace(/\\s+/g, " ")
+        .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "[redacted]")
+        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]")
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ")
         .trim()
         .slice(0, 180);
       await admin.from("x_adkar_queue").update({
