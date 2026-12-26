@@ -6,6 +6,7 @@ const ALLOWED_ORIGINS = new Set([
   "https://nasser-social-j13383f59-nasar721.vercel.app",
   "https://nasser-social-ai-git-feature-blogger-readonly-a-cf045f-nasar721.vercel.app",
   "https://nasser-social-ai-git-ui-blogger-panel-responsiv-2265d1-nasar721.vercel.app",
+  "https://nasser-social-ai-git-fix-blogger-images-compact-abf7ae-nasar721.vercel.app",
 ]);
 const MAX_BYTES = 1024 * 1024;
 
