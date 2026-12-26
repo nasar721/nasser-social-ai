@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 
 type XAccount = {
   id: string;
@@ -82,7 +84,15 @@ export default function XPanel({ user }: { user: User | null }) {
           : 'تعذر بدء التفويض. أعد المحاولة بعد تحديث الصفحة، وإذا تكرر الخطأ أرسل نص رسالة الخطأ الظاهر دون أي مفاتيح.');
       return;
     }
-    window.location.assign(data.authorization_url);
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await Browser.open({ url: data.authorization_url });
+      } catch {
+        setStatus('تعذر فتح نافذة تفويض X الآمنة. أعد المحاولة.');
+      }
+    } else {
+      window.location.assign(data.authorization_url);
+    }
   }
 
   function saveDraft() {
