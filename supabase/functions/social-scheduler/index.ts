@@ -18,6 +18,9 @@ const ALLOWED_APP_ORIGINS = new Set([
   "https://nasser-social-ai.vercel.app",
   "https://nasser-social-ai-git-feat-reports-and-adkar-rec-616f49-nasar721.vercel.app",
   "https://nasser-social-ai-git-feat-safe-multiplatform-scheduler-nasar721.vercel.app",
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
 ]);
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", {
   auth: { persistSession: false, autoRefreshToken: false },
