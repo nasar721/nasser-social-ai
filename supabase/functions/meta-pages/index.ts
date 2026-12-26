@@ -11,6 +11,7 @@ const ALLOWED_ORIGINS = new Set([
   "https://nasser-social-ai-git-feat-ai-analytics-repair-nasar721.vercel.app",
   "https://localhost",
   "http://localhost",
+  "capacitor://localhost",
 ]);
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", {
