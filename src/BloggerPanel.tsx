@@ -9,6 +9,7 @@ type BloggerPost = {
   publishedAt: string;
   link: string;
   summary: string;
+  imageUrl?: string;
 };
 
 type BloggerResult = {
@@ -137,6 +138,7 @@ export default function BloggerPanel({ user }: { user: User | null }) {
           <div className="blogger-post-list">
             {(result.posts ?? []).map(post => (
               <article className="blogger-post" key={post.id}>
+                {post.imageUrl ? <div className="blogger-image-wrap"><img src={post.imageUrl} alt={post.title || 'صورة المقال'} loading="lazy" decoding="async" referrerPolicy="no-referrer" /></div> : <div className="blogger-image-placeholder"><FileText size={22}/><span>لا توجد صورة في الموجز</span></div>}
                 <div className="blogger-post-top">
                   <h4>{post.title || 'مقال بدون عنوان'}</h4>
                   {post.publishedAt && <time>{post.publishedAt}</time>}
