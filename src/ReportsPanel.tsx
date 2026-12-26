@@ -102,6 +102,8 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
   const queueCounts = useMemo(() => queue.reduce((a, p) => {
     a[p.status] = (a[p.status] || 0) + 1; return a;
   }, {} as Record<string, number>), [queue]);
+  const completedQueue = (queueCounts.published || 0) + (queueCounts.failed || 0) + (queueCounts.ambiguous || 0);
+  const confirmedRate = completedQueue ? Math.round(((queueCounts.published || 0) / completedQueue) * 100) : 0;
 
   function exportCsv() {
     const rows: unknown[][] = [["نوع البيانات", "المنصة أو الصفحة", "التاريخ", "المؤشر أو الحالة", "القيمة", "الرابط"]];
@@ -168,6 +170,12 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
 
     <div className="section-title subhead"><div><h2>سجل النشر والجدولة</h2><p>حالات منشورات الجدولة، ولا تعني جدولة المهمة وحدها أن النشر تم.</p></div><span className="tag">{fmt(queue.length)} سجل</span></div>
     {queueError && <div className="notice"><Activity size={18}/><div><span>{queueError}</span></div></div>}
+    <div className="stats">
+      <article className="stat"><div className="stat-top">نسبة النشر المؤكد</div><strong>{fmt(confirmedRate)}%</strong><small>من العمليات المنتهية فقط؛ النتائج غير المؤكدة مستثناة من النجاح.</small></article>
+      <article className="stat"><div className="stat-top">تحتاج تحققًا يدويًا</div><strong>{fmt(queueCounts.ambiguous || 0)}</strong><small>لا يعاد إرسالها تلقائيًا منعًا للتكرار.</small></article>
+      <article className="stat"><div className="stat-top">بانتظار الموعد</div><strong>{fmt(queueCounts.queued || 0)}</strong><small>منشورات محفوظة في قائمة الانتظار.</small></article>
+      <article className="stat"><div className="stat-top">فشل مؤكد</div><strong>{fmt(queueCounts.failed || 0)}</strong><small>راجع سبب الفشل قبل إعادة الجدولة.</small></article>
+    </div>
     <div className="stats">{["published", "queued", "processing", "failed", "ambiguous", "cancelled"].map(s => <article className="stat" key={s}><div className="stat-top">{labels[s]}</div><strong>{fmt(queueCounts[s] || 0)}</strong></article>)}</div>
     {queue.length > 0 ? <div className="panel"><h3>أحدث السجلات</h3><div className="post-list">{queue.slice(0, 8).map(p => <article className="post-row" key={p.id}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}><b>{provider(p.provider)}</b><span className="status">{labels[p.status] || p.status}</span></div>
