@@ -45,5 +45,8 @@ jobs:
       - name: Type-check authenticated reporting Edge Function
         run: deno check supabase/functions/social-reports/index.ts
 
+      - name: Type-check authenticated AI content assistant Edge Function
+        run: deno check supabase/functions/content-assistant/index.ts
+
       - name: Verify TypeScript and Vite production build
         run: npm run build

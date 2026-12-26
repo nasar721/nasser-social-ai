@@ -48,6 +48,9 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
   const [scheduledAt, setScheduledAt] = useState(() => localInputValue(new Date(Date.now() + 15 * 60000)));
   const [visibility, setVisibility] = useState<"unlisted" | "public">("unlisted");
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNotice, setAiNotice] = useState("");
+  const [aiAvailability, setAiAvailability] = useState<"checking" | "ready" | "missing" | "unavailable">("checking");
   const [notice, setNotice] = useState("اختر حسابًا مرتبطًا، ثم راجع النص والموعد قبل الجدولة.");
   const activeAccount = accounts.find(account => account.id === accountId);
   const accountNames = useMemo(() => new Map(accounts.map(account => [account.id, account.display_name])), [accounts]);
@@ -58,13 +61,17 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
       setPosts([]);
       return;
     }
-    const [accountResult, queueResult] = await Promise.all([
+    const [accountResult, queueResult, aiHealthResult] = await Promise.all([
       supabase.from("social_accounts")
         .select("id,provider,display_name,account_kind,connection_status")
         .eq("user_id", user.id).eq("connection_status", "connected")
         .in("provider", ["x", "mastodon", "meta"]).order("created_at", { ascending: false }),
       supabase.functions.invoke("social-scheduler", { body: { action: "list" } }),
+      supabase.functions.invoke("content-assistant", { body: { task: "health" } }),
     ]);
+    setAiAvailability(aiHealthResult.error || aiHealthResult.data?.ok !== true
+      ? "unavailable"
+      : aiHealthResult.data?.configured?.openai === true ? "ready" : "missing");
     if (accountResult.error) setNotice("تعذر تحميل الحسابات المرتبطة. تحقق من تسجيل الدخول.");
     else {
       const list = (accountResult.data ?? []) as SocialAccount[];
@@ -80,6 +87,43 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
   }, [user?.id]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  async function runAiTask(task: "improve" | "ideas" | "hooks" | "proofread" | "shorten", label: string) {
+    if (!user || !content.trim() || busy || aiBusy) {
+      if (!content.trim()) setAiNotice("اكتب فكرة أو مسودة أولًا.");
+      return;
+    }
+    if (content.trim().length > 6000) {
+      setAiNotice("اختصر النص إلى 6000 حرف أو أقل قبل إرساله إلى المساعد.");
+      return;
+    }
+    if (aiAvailability === "missing") {
+      setAiNotice("مفتاح مزود الذكاء الاصطناعي غير مضبوط على الخادم؛ لم يُرسل أي منشور.");
+      return;
+    }
+    setAiBusy(true);
+    setAiNotice(`جارٍ تنفيذ: ${label}... لن يتم نشر أي شيء تلقائيًا.`);
+    try {
+      const { data, error } = await supabase.functions.invoke("content-assistant", {
+        body: { task, content: content.trim(), audience: "الجمهور العام", tone: "عربي واضح وجذاب ومحترم" },
+      });
+      if (error || typeof data?.result !== "string" || !data.result.trim()) {
+        const messages: Record<string, string> = {
+          openai_key_missing: "مساعد الذكاء الاصطناعي غير مكتمل الإعداد على الخادم.",
+          openai_key_invalid: "مفتاح مزود الذكاء الاصطناعي غير صالح.",
+          openai_rate_limited: "وصل المساعد إلى حد الطلبات مؤقتًا؛ حاول لاحقًا.",
+        };
+        setAiNotice(messages[data?.error] ?? "تعذر تنفيذ المهمة. تحقق من الاتصال ثم حاول مرة أخرى.");
+        return;
+      }
+      setContent(data.result.trim());
+      setAiNotice(`اكتمل ${label}. راجع الناتج وصحته قبل تأكيد الجدولة.`);
+    } catch {
+      setAiNotice("تعذر الاتصال بمساعد المحتوى. لم يُرسل أي منشور.");
+    } finally {
+      setAiBusy(false);
+    }
+  }
 
   async function schedule() {
     if (!user || !activeAccount || !content.trim() || busy) return;
@@ -147,9 +191,18 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
             {accounts.map(account => <option key={account.id} value={account.id}>{providerLabel(account.provider)} — {account.display_name}</option>)}
           </select>
         </label>
-        <label>نص المنشور
-          <textarea value={content} onChange={event => setContent(event.target.value)} rows={5} maxLength={60000} placeholder="اكتب المنشور الذي تريد جدولته..." disabled={busy}/>
+        <label>فكرة المنشور أو نصه
+          <textarea value={content} onChange={event => { setContent(event.target.value); setAiNotice(""); }} rows={5} maxLength={60000} placeholder="اكتب فكرة المنشور أو مسودته..." disabled={busy || aiBusy}/>
         </label>
+        <div className="settings-actions">
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("improve", "تحسين الصياغة")}>تحسين الصياغة</button>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("ideas", "اقتراح زوايا")}>اقتراح زوايا</button>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("hooks", "العناوين الافتتاحية")}>اقتراح عناوين</button>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("proofread", "التدقيق اللغوي")}>تدقيق لغوي</button>
+          <button className="outline" disabled={busy || aiBusy || !user || !content.trim() || aiAvailability !== "ready"} onClick={() => void runAiTask("shorten", "الاختصار")}>اختصار</button>
+          <span className="status" aria-live="polite">{aiBusy ? "المساعد يعمل..." : aiAvailability === "checking" ? "يفحص اتصال الذكاء الاصطناعي..." : aiAvailability === "ready" ? "مساعد الذكاء الاصطناعي جاهز" : aiAvailability === "missing" ? "مفتاح الذكاء الاصطناعي غير مضبوط" : "تعذر التحقق من خدمة الذكاء الاصطناعي"}</span>
+        </div>
+        {aiNotice && <p className="status" aria-live="polite">{aiNotice}</p>}
         {activeAccount?.provider === "mastodon" && <label>مستوى الظهور
           <select value={visibility} onChange={event => setVisibility(event.target.value as "unlisted" | "public")} disabled={busy}>
             <option value="unlisted">غير مدرج — الخيار الأكثر تحفظًا</option>
