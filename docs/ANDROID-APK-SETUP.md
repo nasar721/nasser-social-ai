@@ -1,7 +1,7 @@
 # Android APK build and OAuth callback
 
-This branch creates a native Android shell for the existing hosted application.
-The shell loads https://nasser-social-ai.vercel.app, so an internet connection is required.
+This branch packages the React/Vite application assets inside a native Android shell using Capacitor.
+The interface shell can open from the installed APK; Supabase, AI providers, and connected social platforms still require an internet connection.
 
 ## OAuth callback
 
