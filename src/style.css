@@ -164,3 +164,63 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 @supports not (height: 100svh) {
   @media (max-width: 680px) { .shell { min-height: 100vh; } }
 }
+
+
+/* Blogger panel — unified desktop and mobile layout */
+.blogger-panel{margin:0 0 18px;padding:clamp(16px,2.4vw,24px);border:1px solid var(--nsa-line,#e7ebf1);border-radius:16px;background:var(--nsa-surface,#fff);box-shadow:0 8px 28px #182b4508;min-width:0;overflow:hidden}
+.blogger-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.blogger-brand{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
+.blogger-icon{width:48px;height:48px;display:grid;place-items:center;flex:0 0 48px;border-radius:14px;background:linear-gradient(145deg,#fbf3e7,#f3e6d2);color:#9b713c;border:1px solid #eee1cd}
+.blogger-heading-copy{min-width:0}
+.blogger-kicker{display:block;margin-bottom:3px;color:#a17b48;font-size:9px;font-weight:800;letter-spacing:.5px}
+.blogger-heading-copy h3{margin:0;color:var(--nsa-ink,#152238);font-size:16px;line-height:1.55;font-weight:800}
+.blogger-heading-copy h3 span{font-weight:700}
+.blogger-heading-copy p{margin:4px 0 0;color:var(--nsa-muted,#718096);font-size:11px;line-height:1.8}
+.blogger-refresh{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:9px 14px;border-radius:10px;font-size:11px;white-space:nowrap}
+.blogger-spinning{animation:bloggerSpin 1s linear infinite}
+@keyframes bloggerSpin{to{transform:rotate(360deg)}}
+.blogger-safety{display:flex;align-items:flex-start;gap:10px;margin:18px 0 14px;padding:13px 14px;border:1px solid #e8eee8;border-radius:12px;background:#f7faf7}
+.blogger-safety-icon{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border-radius:9px;background:#e8f1e9;color:#477b55}
+.blogger-safety b{display:block;margin:1px 0 3px;color:#365b40;font-size:11px}
+.blogger-safety p{margin:0;color:#6d8271;font-size:10px;line-height:1.8}
+.blogger-message{margin:12px 0;padding:11px 13px;border:1px solid #e9e2d6;border-radius:10px;background:#fbf8f2;color:#775f3e;font-size:11px;line-height:1.9;overflow-wrap:anywhere}
+.blogger-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:15px 0 12px;padding-bottom:13px;border-bottom:1px solid #edf0f4}
+.blogger-count{display:inline-flex;align-items:center;gap:7px;color:#536176;font-size:11px}
+.blogger-count svg{color:#a17b48}
+.blogger-count strong{font-size:16px;color:#1c2d45}
+.blogger-readonly{display:inline-flex;align-items:center;padding:4px 9px;border-radius:999px;background:#f3f5f7;color:#697789;font-size:9px;font-weight:700}
+.blogger-updated{display:inline-flex;align-items:center;gap:5px;margin-inline-start:auto;color:#8994a3;font-size:9px}
+.blogger-post-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.blogger-post{display:flex;flex-direction:column;min-width:0;padding:15px;border:1px solid #e8edf2;border-radius:12px;background:#fff;transition:border-color .18s ease,box-shadow .18s ease}
+.blogger-post:hover{border-color:#d8c6a8;box-shadow:0 7px 20px #182b4509}
+.blogger-post-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.blogger-post h4{min-width:0;margin:0;color:#26364d;font-size:12px;line-height:1.8;font-weight:800;overflow-wrap:anywhere}
+.blogger-post time{flex:0 0 auto;color:#929cab;font-size:9px;line-height:1.8}
+.blogger-post-summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;margin:9px 0 13px;color:#69778a;font-size:10px;line-height:1.9;overflow-wrap:anywhere}
+.blogger-post-actions{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;margin-top:auto;padding-top:10px;border-top:1px solid #f0f2f5}
+.blogger-open-link{display:inline-flex;align-items:center;gap:6px;color:#946d39;font-size:10px;font-weight:700;text-decoration:none}
+.blogger-open-link:hover{text-decoration:underline}
+.blogger-import{min-height:34px;padding:7px 10px;border-radius:8px;font-size:9px}
+.blogger-import:disabled{opacity:.6;cursor:not-allowed}
+.blogger-empty{grid-column:1/-1;padding:25px 15px;border:1px dashed #dfe5ec;border-radius:12px;text-align:center;color:#8a96a5;font-size:11px}
+.blogger-source{margin-top:14px;color:#8994a3;font-size:9px}
+.blogger-source a{color:#9b713c;text-decoration:none}
+.blogger-source a:hover{text-decoration:underline}
+@media(max-width:760px){.blogger-post-list{grid-template-columns:1fr}}
+@media(max-width:520px){
+ .blogger-panel{padding:14px;border-radius:13px}
+ .blogger-heading{align-items:stretch}
+ .blogger-brand{gap:10px}
+ .blogger-icon{width:42px;height:42px;flex-basis:42px}
+ .blogger-heading-copy h3{font-size:14px}
+ .blogger-heading-copy p{font-size:10px}
+ .blogger-refresh{width:100%;min-height:42px}
+ .blogger-safety{margin-top:14px;padding:11px}
+ .blogger-updated{width:100%;margin-inline-start:0}
+ .blogger-post{padding:13px}
+ .blogger-post-top{flex-direction:column;gap:3px}
+ .blogger-post-actions{align-items:stretch}
+ .blogger-open-link{min-height:34px}
+ .blogger-import{flex:1;justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){.blogger-spinning{animation:none}.blogger-post{transition:none}}
