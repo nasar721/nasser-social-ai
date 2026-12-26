@@ -19,6 +19,8 @@ const ALLOWED_ORIGINS = new Set([
   "https://nasser-social-ai.vercel.app",
   "http://localhost:5173",
   "http://localhost:3000",
+  "https://localhost",
+  "http://localhost",
 ]);
 
 const allowedInstances = new Set(
