@@ -26,5 +26,4 @@ for device testing and is not a Play Store release.
 
 ## Scope
 
-This branch does not edit Facebook, X, Mastodon, Supabase Edge Functions, or production
-secrets. No production deployment is triggered by these changes.
+The branch adds the Android WebView origins to explicit CORS allowlists for the required Edge Functions and adds the X OAuth return-to-app handoff. It does not change provider credentials, stored account tokens, OAuth scopes, publishing schedules, or automation enablement. These source changes do not deploy Edge Functions by themselves.
