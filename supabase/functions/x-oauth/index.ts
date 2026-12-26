@@ -10,8 +10,9 @@ const SCOPES = "tweet.read tweet.write users.read offline.access";
 const APP_URL = "https://nasser-social-ai.vercel.app";
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY ?? "", { auth: { persistSession: false, autoRefreshToken: false } });
+// Requests are still authenticated with a Supabase bearer token in requireUser().
 const corsHeaders = {
-  "Access-Control-Allow-Origin": APP_URL,
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
