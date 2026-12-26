@@ -9,6 +9,7 @@ type SocialAccount = {
   account_kind: string;
   connection_status: string;
 };
+type SavedDraft = { id: string; title: string; body: string; updated_at: string };
 type ScheduledPost = {
   id: string;
   social_account_id: string;
@@ -43,6 +44,7 @@ function statusLabel(status: string) {
 export default function ScheduledPostsPanel({ user }: { user: User | null }) {
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [posts, setPosts] = useState<ScheduledPost[]>([]);
+  const [drafts, setDrafts] = useState<SavedDraft[]>([]);
   const [accountId, setAccountId] = useState("");
   const [content, setContent] = useState("");
   const [scheduledAt, setScheduledAt] = useState(() => localInputValue(new Date(Date.now() + 15 * 60000)));
@@ -56,14 +58,16 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
     if (!user) {
       setAccounts([]);
       setPosts([]);
+      setDrafts([]);
       return;
     }
-    const [accountResult, queueResult] = await Promise.all([
+    const [accountResult, queueResult, draftResult] = await Promise.all([
       supabase.from("social_accounts")
         .select("id,provider,display_name,account_kind,connection_status")
         .eq("user_id", user.id).eq("connection_status", "connected")
         .in("provider", ["x", "mastodon", "meta"]).order("created_at", { ascending: false }),
       supabase.functions.invoke("social-scheduler", { body: { action: "list" } }),
+      supabase.from("content_drafts").select("id,title,body,updated_at").eq("user_id", user.id).order("updated_at", { ascending: false }).limit(100),
     ]);
     if (accountResult.error) setNotice("تعذر تحميل الحسابات المرتبطة. تحقق من تسجيل الدخول.");
     else {
@@ -71,6 +75,7 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
       setAccounts(list);
       setAccountId(current => list.some(item => item.id === current) ? current : list[0]?.id ?? "");
     }
+    if (!draftResult.error) setDrafts((draftResult.data ?? []) as SavedDraft[]);
     if (queueResult.error || queueResult.data?.error) {
       setPosts([]);
       setNotice("خدمة الجدولة لم تُنشر أو لم تُجهّز بعد. لن يتم إرسال أي منشور.");
@@ -80,6 +85,17 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
   }, [user?.id]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  async function improveContent() {
+    if (!user || !content.trim() || busy) return;
+    setBusy(true); setNotice("جارٍ تحسين النص؛ لن يتم نشره بهذه الخطوة...");
+    try {
+      const { data, error } = await supabase.functions.invoke("content-assistant", { body: { task: "improve", content: content.trim(), audience: "الجمهور المستهدف للعلامة NASSER", tone: "احترافي وواضح" } });
+      if (error || typeof data?.result !== "string" || !data.result.trim()) throw new Error("ai_unavailable");
+      setContent(data.result.trim()); setNotice("تم تحسين النص فقط. راجعه ثم أكد الجدولة بشكل مستقل.");
+    } catch { setNotice("تعذر تحسين النص سحابيًا؛ لم يتغير النص ولم يُنشر شيء."); }
+    finally { setBusy(false); }
+  }
 
   async function schedule() {
     if (!user || !activeAccount || !content.trim() || busy) return;
@@ -147,9 +163,16 @@ export default function ScheduledPostsPanel({ user }: { user: User | null }) {
             {accounts.map(account => <option key={account.id} value={account.id}>{providerLabel(account.provider)} — {account.display_name}</option>)}
           </select>
         </label>
-        <label>نص المنشور
-          <textarea value={content} onChange={event => setContent(event.target.value)} rows={5} maxLength={60000} placeholder="اكتب المنشور الذي تريد جدولته..." disabled={busy}/>
+        <label>استخدم مسودة محفوظة
+          <select defaultValue="" disabled={busy || !drafts.length} onChange={event => { const draft = drafts.find(item => item.id === event.target.value); if (draft) { setContent(draft.body); setNotice("تم تحميل المسودة للمراجعة فقط."); } event.currentTarget.value = ""; }}>
+            <option value="">اختر مسودة من مكتبة المحتوى...</option>
+            {drafts.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}
+          </select>
         </label>
+        <label>نص المنشور
+          <textarea value={content} onChange={event => setContent(event.target.value)} rows={5} maxLength={activeAccount?.provider === "x" ? 280 : activeAccount?.provider === "mastodon" ? 5000 : 60000} placeholder="اكتب المنشور أو حمّل مسودة محفوظة..." disabled={busy}/>
+        </label>
+        <div className="settings-actions"><small className="muted">{Array.from(content).length} / {activeAccount?.provider === "x" ? 280 : activeAccount?.provider === "mastodon" ? 5000 : 60000} حرفًا</small><button type="button" className="outline" disabled={busy || !user || !content.trim()} onClick={() => void improveContent()}>تحسين النص بالذكاء الاصطناعي</button></div>
         {activeAccount?.provider === "mastodon" && <label>مستوى الظهور
           <select value={visibility} onChange={event => setVisibility(event.target.value as "unlisted" | "public")} disabled={busy}>
             <option value="unlisted">غير مدرج — الخيار الأكثر تحفظًا</option>

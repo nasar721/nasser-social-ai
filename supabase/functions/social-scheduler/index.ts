@@ -232,7 +232,7 @@ async function runDue() {
 
   const { data: due, error } = await admin.from("scheduled_social_posts")
     .select("*").eq("status", "queued").lte("scheduled_at", now)
-    .order("scheduled_at", { ascending: true }).limit(1);
+    .order("scheduled_at", { ascending: true }).limit(10);
   if (error) return { error: "queue_unavailable", processed: 0 };
 
   let published = 0, failed = 0, ambiguous = 0, skipped = 0;
