@@ -134,13 +134,21 @@ export default function App(){
  async function sendMagicLink(){if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail)){setMessage('أدخل بريدًا إلكترونيًا صحيحًا.');return;}setAuthBusy(true);const {error}=await supabase.auth.signInWithOtp({email:authEmail,options:{emailRedirectTo:getAuthRedirectUrl()}});setAuthBusy(false);setMessage(error?'تعذر إرسال رابط الدخول: '+error.message:'أرسلنا رابط دخول إلى بريدك. افتحه على هذا الجهاز لإكمال تسجيل الدخول.');}
  async function logout(){await supabase.auth.signOut();setMessage('تم تسجيل الخروج.');}
  async function runAI(task:'improve'|'ideas'|'shorten'|'hooks'|'proofread'){
-  if(!body.trim()){setMessage('اكتب نصًا أولًا ليعمل عليه المساعد.');return;}
+  const source=body.trim();if(!source){setMessage('اكتب نصًا أولًا ليعمل عليه المساعد.');return;}
   setAiBusy(true);
-  try{setBody(runLocalTask(task,body));setMessage('تمت المعالجة محليًا على هذا الجهاز دون إرسال النص إلى خدمة خارجية. راجع النتيجة قبل استخدامها.');}
-  catch{setMessage('تعذرت المعالجة المحلية؛ حاول مرة أخرى.');}
+  try{
+   if(user){
+    const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task,content:source,audience:'الجمهور المستهدف للعلامة NASSER',tone:'احترافي وواضح وجذاب'}});
+    if(error||typeof data?.result!=='string'||!data.result.trim())throw new Error(data?.error||error?.message||'ai_response_unavailable');
+    setBody(data.result.trim());setMessage('اكتمل التحرير بالذكاء الاصطناعي عبر الخدمة السحابية. راجع الحقائق والنص قبل الحفظ أو الجدولة.');
+   }else{setBody(runLocalTask(task,source));setMessage('عولج النص محليًا بقواعد أساسية. سجّل الدخول لتفعيل التحرير التوليدي السحابي.');}
+  }catch{setBody(runLocalTask(task,source));setMessage('تعذر الوصول إلى المساعد السحابي؛ عُرض بديل محلي أساسي. راجع النتيجة يدويًا.');}
   finally{setAiBusy(false);}
  }
- async function checkAI(){setMessage('المساعد المحلي جاهز. لا يحتاج إلى مفتاح API أو رصيد، ولا يرسل نصوصك إلى مزوّد خارجي. قدراته تعتمد على قواعد وقوالب أساسية.');}
+ async function checkAI(){
+  if(!user){setMessage('المساعد المحلي متاح. سجّل الدخول لفحص الخدمة التوليدية السحابية.');return;}
+  setAiBusy(true);try{const {data,error}=await supabase.functions.invoke('content-assistant',{body:{task:'health'}});if(error||!data?.ok)throw new Error('health_check_failed');setMessage(data.configured?.openai?'المساعد السحابي متصل ومهيأ.':'الخدمة متاحة لكن مفتاح مزوّد الذكاء الاصطناعي غير مضبوط.');}catch{setMessage('تعذر فحص المساعد السحابي الآن؛ يمكنك متابعة التحرير المحلي.');}finally{setAiBusy(false);}
+ }
  async function scheduleDraft(id:string,value:string){const plannedFor=value?new Date(value).toISOString():null;const draft=drafts.find(item=>item.id===id);if(!draft)return;setDrafts(prev=>prev.map(item=>item.id===id?{...item,plannedFor}:item));if(user){const {error}=await supabase.from('content_drafts').upsert({id,user_id:user.id,title:draft.title,body:draft.body,status:draft.status,planned_for:plannedFor,updated_at:new Date().toISOString()},{onConflict:'id'});if(error){setMessage('حُفظ الموعد محليًا لكن تعذرت مزامنته: '+error.message);return;}}setMessage(plannedFor?'تم حفظ موعد الخطة التحريرية.':'تم إلغاء موعد الخطة التحريرية.');}
  async function deleteDraft(id:string){const isRemoteId=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id);if(user&&isRemoteId){const {error}=await supabase.from('content_drafts').delete().eq('id',id);if(error){setMessage('تعذر حذف المسودة من السحابة: '+error.message);return;}}setDrafts(prev=>prev.filter(x=>x.id!==id));setMessage(user&&isRemoteId?'تم حذف المسودة من الجهاز والسحابة.':'تم حذف المسودة من هذا الجهاز.');}
  function downloadReport(){const data={schema:'nasser-social-ai-backup',version:1,generated_at:new Date().toISOString(),posts,drafts,summary:{posts_count:posts.length,engagement:totals}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='nasser-social-ai-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
