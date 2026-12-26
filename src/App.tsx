@@ -130,6 +130,11 @@ export default function App(){
    const hash=new URLSearchParams(callback.hash.replace(/^#/,''));
    const errorMessage=callback.searchParams.get('error_description')||callback.searchParams.get('error');
    if(errorMessage){if(alive)setMessage('تعذر إكمال تسجيل الدخول: '+errorMessage);return;}
+   if(callback.searchParams.get('provider')==='x'&&callback.searchParams.get('connected')==='1'){
+    if(alive)setMessage('تم ربط حساب X بنجاح.');
+    window.location.reload();
+    return;
+   }
    let error:null|{message:string}=null;
    if(code){({error}=await supabase.auth.exchangeCodeForSession(code));}
    else if(tokenHash&&otpType){({error}=await supabase.auth.verifyOtp({token_hash:tokenHash,type:otpType as 'magiclink'}));}
