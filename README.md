@@ -34,6 +34,19 @@ cp .env.example .env.local
 npm run dev
 ```
 
+## بناء تطبيق Android
+
+يستخدم المشروع Capacitor لتغليف واجهة الويب في تطبيق Android. يلزم Node.js 22 أو أحدث وAndroid Studio مع Android SDK وJDK 21.
+
+```bash
+npm ci
+npm run android:build
+```
+
+ينتج ملف APK تجريبي قابل للتثبيت في `android/app/build/outputs/apk/debug/app-debug.apk`. بعد تعديل الواجهة، أعد تشغيل `npm run android:build` لمزامنة ملفات الويب وإنشاء APK محدث. لإعداد نسخة متجر موقّعة، يلزم إعداد مفتاح توقيع Android قبل إصدارها.
+
+يتطلب تسجيل الدخول ضبط نطاق إعادة التوجيه في Supabase Authentication بما يتوافق مع إعداد `VITE_AUTH_REDIRECT_URL` المستخدم عند البناء.
+
 إعدادات المشروع المنشأ موجودة في `.env.example` (رابط المشروع ومفتاح Publishable عام):
 
 - `VITE_SUPABASE_URL`
