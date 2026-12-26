@@ -26,6 +26,48 @@ export default function BloggerPanel({ user }: { user: User | null }) {
   const [result, setResult] = useState<BloggerResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [importedIds, setImportedIds] = useState<string[]>([]);
+
+  const importToLibrary = useCallback(async (post: BloggerPost) => {
+    if (!user) {
+      setMessage('سجّل الدخول أولًا لاستيراد المقال إلى مكتبة المسودات.');
+      return;
+    }
+    if (!/^https:\/\/(www\\.)?nasar721\\.blogspot\\.com\//i.test(post.link)) {
+      setMessage('رابط المقال لا يطابق نطاق مدونتك؛ أُلغي الاستيراد للحماية.');
+      return;
+    }
+    setSavingId(post.id);
+    setMessage('');
+    const sourceMarker = `رابط المصدر: ${post.link}`;
+    try {
+      const { data: existing, error: lookupError } = await supabase
+        .from('content_drafts')
+        .select('id,body')
+        .eq('user_id', user.id);
+      if (lookupError) throw lookupError;
+      if ((existing ?? []).some((draft: { body: string }) => draft.body?.includes(sourceMarker))) {
+        setImportedIds(ids => ids.includes(post.id) ? ids : [...ids, post.id]);
+        setMessage('هذا المقال موجود مسبقًا في مكتبة المسودات؛ لم نضف نسخة مكررة.');
+        return;
+      }
+      const body = [post.summary?.trim(), sourceMarker].filter(Boolean).join('\\n\\n');
+      const { error: insertError } = await supabase.from('content_drafts').insert({
+        user_id: user.id,
+        title: post.title.trim() || 'مقال مستورد من Blogger',
+        body,
+        status: 'draft',
+      });
+      if (insertError) throw insertError;
+      setImportedIds(ids => [...ids, post.id]);
+      setMessage('أُضيف المقال إلى مكتبة المسودات السحابية كمسودة للمراجعة، دون نشر. حدّث الصفحة ثم افتح «منشئ المنشورات» لعرضه.');
+    } catch (error) {
+      setMessage(error instanceof Error ? `تعذر الاستيراد: ${error.message}` : 'تعذر استيراد المقال إلى المكتبة.');
+    } finally {
+      setSavingId(null);
+    }
+  }, [user]);
 
   const refresh = useCallback(async () => {
     if (!user) {
