@@ -34,7 +34,7 @@ export default function BloggerPanel({ user }: { user: User | null }) {
       setMessage('سجّل الدخول أولًا لاستيراد المقال إلى مكتبة المسودات.');
       return;
     }
-    if (!/^https:\/\/(www\\.)?nasar721\\.blogspot\\.com\//i.test(post.link)) {
+    if (!/^https:\/\/(www\.)?nasar721\.blogspot\.com\//i.test(post.link)) {
       setMessage('رابط المقال لا يطابق نطاق مدونتك؛ أُلغي الاستيراد للحماية.');
       return;
     }
@@ -52,7 +52,7 @@ export default function BloggerPanel({ user }: { user: User | null }) {
         setMessage('هذا المقال موجود مسبقًا في مكتبة المسودات؛ لم نضف نسخة مكررة.');
         return;
       }
-      const body = [post.summary?.trim(), sourceMarker].filter(Boolean).join('\\n\\n');
+      const body = [post.summary?.trim(), sourceMarker].filter(Boolean).join('\n\n');
       const { error: insertError } = await supabase.from('content_drafts').insert({
         user_id: user.id,
         title: post.title.trim() || 'مقال مستورد من Blogger',
