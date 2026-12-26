@@ -112,7 +112,9 @@ async function callback(req: Request) {
     scopes: granted, updated_at: new Date().toISOString(),
   });
   if (credentialError) return html("تم التحقق من حساب X لكن تعذر حفظ بيانات الاتصال الآمنة.", 500);
-  return html(`تم ربط حساب X بنجاح: @${String(profile.username || "account")}.`);
+  const appReturnUrl = "com.nasar721.nassersocialai://auth/callback?provider=x&connected=1";
+  const safeUsername = String(profile.username || "account").replace(/[^a-zA-Z0-9_]/g, "");
+  return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nasser Social AI</title><body style="font-family:system-ui;max-width:620px;margin:12vh auto;padding:24px;line-height:1.8"><h2>Nasser Social AI</h2><p>تم ربط حساب X بنجاح: @${safeUsername}.</p><p>جارٍ إعادتك إلى التطبيق...</p><p><a href="${appReturnUrl}">العودة إلى التطبيق</a></p><script>setTimeout(()=>{location.href=${JSON.stringify(appReturnUrl)}},700)</script></body></html>`, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
 }
 
 async function getCredential(accountId: string, userId: string) {
