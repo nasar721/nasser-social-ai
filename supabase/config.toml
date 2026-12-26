@@ -6,3 +6,6 @@ verify_jwt = true
 
 [functions.x-oauth]
 verify_jwt = false
+
+[functions.blogger-feed]
+verify_jwt = true
