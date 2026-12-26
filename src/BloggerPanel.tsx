@@ -52,6 +52,8 @@ export default function BloggerPanel({ user }: { user: User | null }) {
         setMessage('هذا المقال موجود مسبقًا في مكتبة المسودات؛ لم نضف نسخة مكررة.');
         return;
       }
+      // Blogger's RSS description is converted to plain text by the Edge Function.
+      // Keep the full feed content in the draft instead of silently truncating it.
       const body = [post.summary?.trim(), sourceMarker].filter(Boolean).join('\n\n');
       const { error: insertError } = await supabase.from('content_drafts').insert({
         user_id: user.id,
@@ -61,7 +63,7 @@ export default function BloggerPanel({ user }: { user: User | null }) {
       });
       if (insertError) throw insertError;
       setImportedIds(ids => [...ids, post.id]);
-      setMessage('أُضيف المقال إلى مكتبة المسودات السحابية كمسودة للمراجعة، دون نشر. حدّث الصفحة ثم افتح «منشئ المنشورات» لعرضه.');
+      setMessage('أُضيف محتوى المقال إلى مكتبة المسودات السحابية للمراجعة، دون نشر. افتح «منشئ المنشورات» لعرضه.');
     } catch (error) {
       setMessage(error instanceof Error ? `تعذر الاستيراد: ${error.message}` : 'تعذر استيراد المقال إلى المكتبة.');
     } finally {
@@ -105,7 +107,7 @@ export default function BloggerPanel({ user }: { user: User | null }) {
           <div className="blogger-heading-copy">
             <span className="blogger-kicker">مصدر المحتوى</span>
             <h3 id="blogger-panel-title">Blogger <span>— مدونتي</span></h3>
-            <p>اقرأ مقالات مدونتك واستورد ما تختاره إلى مكتبة المسودات للمراجعة.</p>
+            <p>اقرأ مقالات مدونتك واستورد المحتوى الكامل المتاح في الموجز إلى مكتبة المسودات للمراجعة.</p>
           </div>
         </div>
         <button className="outline blogger-refresh" type="button" onClick={() => void refresh()} disabled={busy || !user}>
@@ -118,7 +120,7 @@ export default function BloggerPanel({ user }: { user: User | null }) {
         <span className="blogger-safety-icon"><ShieldCheck size={18} /></span>
         <div>
           <b>اتصال آمن — قراءة فقط</b>
-          <p>لا يحتاج الربط إلى OAuth أو كلمة مرور Google، ولا يملك صلاحية إنشاء المقالات أو تعديلها أو حذفها.</p>
+          <p>لا يحتاج الربط إلى OAuth أو كلمة مرور Google، ولا يملك صلاحية إنشاء المقالات أو تعديلها أو حذفها. الاستيراد ينشئ مسودة داخل التطبيق فقط.</p>
         </div>
       </div>
 
