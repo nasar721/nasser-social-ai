@@ -25,7 +25,7 @@ assert.ok(manifest.icons.some((icon) => icon.sizes === '192x192' && icon.type ==
 assert.ok(manifest.icons.some((icon) => icon.sizes === '512x512' && icon.type === 'image/png'));
 assert.ok(html.includes('rel="manifest"'));
 // Accept formatting across lines while still requiring a real register() call.
-assert.match(entry, /serviceWorker\\s*\\.register\\s*\\(/);
+assert.match(entry, /serviceWorker\s*\.register\s*\(/);
 assert.ok(entry.includes('import.meta.env.PROD'));
 assert.ok(worker.includes("request.method !== 'GET'"));
 assert.ok(worker.includes('url.origin !== self.location.origin'));
