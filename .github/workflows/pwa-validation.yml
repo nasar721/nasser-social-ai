@@ -43,6 +43,8 @@ jobs:
           git add package-lock.json
           if ! git diff --cached --quiet; then
             git commit -m 'chore: synchronize npm lockfile'
+            git fetch origin ${GITHUB_REF#refs/heads/}
+            git rebase origin/${GITHUB_REF#refs/heads/}
             git push origin HEAD:${GITHUB_REF#refs/heads/}
           fi
       - name: Install dependencies from the regenerated lockfile
