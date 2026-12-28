@@ -435,31 +435,7 @@ async function handleRequest(req: Request) {
   }
 
   if (body.action === "automation_enable") {
-    const accountId = typeof body.account_id === "string" ? body.account_id : "";
-    const scheduleTime = typeof body.schedule_time === "string" ? body.schedule_time : "20:00";
-    if (!accountId || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(scheduleTime)) {
-      return json({ error: "invalid_automation_settings" }, 400);
-    }
-    const result = await getCredential(accountId, user.id);
-    if ("error" in result) return json({ error: result.error }, 401);
-    const scopes = Array.isArray(result.credential.scopes) ? result.credential.scopes : [];
-    if (!scopes.includes("tweet.write") || !scopes.includes("offline.access")) {
-      return json({ error: "required_scopes_missing" }, 403);
-    }
-    const { data: previousSetting } = await admin.from("x_adkar_automation_settings")
-      .select("last_scheduled_date").eq("social_account_id", accountId).eq("user_id", user.id).maybeSingle();
-    const localNow = adenDateParts();
-    const lastScheduledDate = localNow.time >= scheduleTime
-      ? localNow.date
-      : previousSetting?.last_scheduled_date ?? null;
-    const { error } = await admin.from("x_adkar_automation_settings").upsert({
-      social_account_id: accountId, user_id: user.id, enabled: true,
-      consent_at: new Date().toISOString(), schedule_time: scheduleTime,
-      timezone: "Asia/Aden", last_scheduled_date: lastScheduledDate,
-      paused_reason: null, updated_at: new Date().toISOString(),
-    }, { onConflict: "social_account_id" });
-    if (error) return json({ error: "automation_enable_failed" }, 500);
-    return json({ success: true, enabled: true, schedule_time: scheduleTime, timezone: "Asia/Aden" });
+    return json({ error: "manual_only_mode", message: "Automatic X publishing is disabled; use the manual publish action." }, 403);
   }
 
   if (body.action === "automation_pause") {
