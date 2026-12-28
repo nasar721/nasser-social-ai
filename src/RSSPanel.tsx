@@ -17,6 +17,7 @@ export default function RSSPanel({user}:{user:{id:string}|null}){
  const [title,setTitle]=useState('');
  const [busy,setBusy]=useState(false);
  const [loadingSources,setLoadingSources]=useState(true);
+ const [loadedOwner,setLoadedOwner]=useState('');
  const [message,setMessage]=useState('');
  const [lastUpdated,setLastUpdated]=useState<string|null>(null);
 
@@ -26,13 +27,13 @@ export default function RSSPanel({user}:{user:{id:string}|null}){
    setLoadingSources(true);
    let local:FeedSource[]=[DEFAULT_FEED];
    try{const raw=localStorage.getItem(storageKey(owner));const saved=raw?JSON.parse(raw):null;if(Array.isArray(saved))local=saved;}catch{}
-   if(!user){if(alive){setSources(local);setLoadingSources(false);}return;}
+   if(!user){if(alive){setSources(local);setLoadedOwner(owner);setLoadingSources(false);}return;}
    const {data,error}=await supabase.from('rss_feed_sources').select('id,title,feed_url,enabled,created_at').eq('user_id',user.id).order('created_at',{ascending:true});
    if(!alive)return;
-   if(error){setSources(local);setMessage('تعذر مزامنة المصادر السحابية؛ عُرضت النسخة المحفوظة على هذا الجهاز.');setLoadingSources(false);return;}
+   if(error){setSources(local);setLoadedOwner(owner);setMessage('تعذر مزامنة المصادر السحابية؛ عُرضت النسخة المحفوظة على هذا الجهاز.');setLoadingSources(false);return;}
    if((data||[]).length){
     const remote=(data as DbFeedSource[]).map(row=>({id:row.id,title:row.title,url:row.feed_url,enabled:row.enabled,addedAt:row.created_at}));
-    setSources(remote);
+    setSources(remote);setLoadedOwner(owner);
     try{localStorage.setItem(storageKey(owner),JSON.stringify(remote));}catch{}
    }else{
     const seed=local.length?local:[DEFAULT_FEED];
@@ -40,8 +41,8 @@ export default function RSSPanel({user}:{user:{id:string}|null}){
     if(!alive)return;
     if(!insertError&&inserted?.length){
      const remote=(inserted as DbFeedSource[]).map(row=>({id:row.id,title:row.title,url:row.feed_url,enabled:row.enabled,addedAt:row.created_at}));
-     setSources(remote);try{localStorage.setItem(storageKey(owner),JSON.stringify(remote));}catch{}
-    }else{setSources(seed);setMessage('تعذر حفظ المصادر السحابية الآن؛ ستظل القائمة المحلية متاحة.');}
+     setSources(remote);setLoadedOwner(owner);try{localStorage.setItem(storageKey(owner),JSON.stringify(remote));}catch{}
+    }else{setSources(seed);setLoadedOwner(owner);setMessage('تعذر حفظ المصادر السحابية الآن؛ ستظل القائمة المحلية متاحة.');}
    }
    setLoadingSources(false);
   };
@@ -49,7 +50,7 @@ export default function RSSPanel({user}:{user:{id:string}|null}){
   return()=>{alive=false;};
  },[owner,user?.id]);
 
- useEffect(()=>{try{localStorage.setItem(storageKey(owner),JSON.stringify(sources));}catch{setMessage('تعذر حفظ قائمة المصادر على هذا الجهاز.');}},[sources,owner]);
+ useEffect(()=>{if(loadedOwner!==owner)return;try{localStorage.setItem(storageKey(owner),JSON.stringify(sources));}catch{setMessage('تعذر حفظ قائمة المصادر على هذا الجهاز.');}},[sources,owner,loadedOwner]);
 
  const fetchSource=useCallback(async(source:FeedSource)=>{
   const {data,error}=await supabase.functions.invoke('rss-feed',{body:{feed_url:source.url}});
@@ -95,7 +96,7 @@ export default function RSSPanel({user}:{user:{id:string}|null}){
  };
 
  const removeSource=async(source:FeedSource)=>{
-  if(source.id==='blogger-nasar721'){setMessage('المصدر الافتراضي لمدونتك لا يُحذف؛ يمكنك إيقافه.');return;}
+  if(source.url===DEFAULT_FEED.url){setMessage('المصدر الافتراضي لمدونتك لا يُحذف؛ يمكنك إيقافه.');return;}
   setSources(prev=>prev.filter(s=>s.id!==source.id));
   if(user){const {error}=await supabase.from('rss_feed_sources').delete().eq('user_id',user.id).eq('feed_url',source.url);if(error)setMessage('حُذف المصدر من الجهاز، لكن تعذرت مزامنته سحابيًا: '+error.message);}
  };
@@ -106,7 +107,7 @@ export default function RSSPanel({user}:{user:{id:string}|null}){
   <div className="stats-grid" style={{margin:'16px 0'}}><div className="stat-card"><b>{counts.sources}</b><span>المصادر</span></div><div className="stat-card"><b>{counts.active}</b><span>مصادر مفعّلة</span></div><div className="stat-card"><b>{counts.items}</b><span>مواد مسترجعة</span></div></div>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10,marginBottom:12}}><label>اسم المصدر<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="مثال: أخبار التقنية"/></label><label>رابط RSS / Atom<input value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://example.com/feed.xml" dir="ltr"/></label></div>
   <button className="primary" onClick={()=>void addSource()} disabled={!url.trim()||loadingSources}><Plus size={16}/>إضافة وربط المصدر</button>
-  <div style={{display:'grid',gap:8,marginTop:16}}>{sources.map(source=><div key={source.id} className="post-row" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div style={{minWidth:0,flex:1}}><b>{source.title}</b><div className="muted" dir="ltr" style={{fontSize:12,overflowWrap:'anywhere'}}>{source.url}</div></div><div style={{display:'flex',gap:8,alignItems:'center'}}><label style={{display:'flex',gap:6,alignItems:'center'}}><input type="checkbox" checked={source.enabled} onChange={e=>void toggleSource(source,e.target.checked)}/>مفعّل</label>{source.id!=='blogger-nasar721'&&<button className="outline" title="حذف المصدر" onClick={()=>void removeSource(source)}><Trash2 size={15}/></button>}</div></div>)}</div>
+  <div style={{display:'grid',gap:8,marginTop:16}}>{sources.map(source=><div key={source.id} className="post-row" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div style={{minWidth:0,flex:1}}><b>{source.title}</b><div className="muted" dir="ltr" style={{fontSize:12,overflowWrap:'anywhere'}}>{source.url}</div></div><div style={{display:'flex',gap:8,alignItems:'center'}}><label style={{display:'flex',gap:6,alignItems:'center'}}><input type="checkbox" checked={source.enabled} onChange={e=>void toggleSource(source,e.target.checked)}/>مفعّل</label>{source.url!==DEFAULT_FEED.url&&<button className="outline" title="حذف المصدر" onClick={()=>void removeSource(source)}><Trash2 size={15}/></button>}</div></div>)}</div>
   {message&&<div className="notice" role="status" style={{marginTop:14}}><ShieldCheck size={17}/><span>{message}</span></div>}
   {lastUpdated&&<p className="muted" style={{fontSize:12,display:'flex',gap:6,alignItems:'center'}}><Clock3 size={13}/>آخر تحديث: {new Date(lastUpdated).toLocaleString('ar')}</p>}
   <div style={{display:'grid',gap:10,marginTop:14}}>{items.map(item=><article key={item.sourceUrl+item.id} className="post-row" style={{padding:14,border:'1px solid var(--border,#ddd)',borderRadius:12}}><small className="muted">{item.sourceTitle} · {item.publishedAt?new Date(item.publishedAt).toLocaleString('ar'):'تاريخ غير متاح'}</small><h4 style={{margin:'7px 0'}}>{item.title}</h4><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.summary}</p><a href={item.link} target="_blank" rel="noopener noreferrer">قراءة المصدر <ExternalLink size={13}/></a></article>)}</div>
