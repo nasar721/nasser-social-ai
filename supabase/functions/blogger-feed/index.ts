@@ -82,8 +82,16 @@ function safeBlogUrl(raw: string): string {
 function extractLink(item: string): string {
   const rssLink = safeBlogUrl(tag(item, "link"));
   if (rssLink) return rssLink;
-  const linkTag = item.match(/<(?:[\w.-]+:)?link\b[^>]*\/?>/i)?.[0] ?? "";
-  return safeBlogUrl(attribute(linkTag, "href"));
+  const linkTags = [...item.matchAll(/<(?:[\\w.-]+:)?link\\b[^>]*\\/?>/gi)].map(match => match[0]);
+  const preferred = linkTags.filter(linkTag => {
+    const rel = attribute(linkTag, "rel").toLowerCase();
+    return !rel || rel === "alternate";
+  });
+  for (const linkTag of [...preferred, ...linkTags]) {
+    const link = safeBlogUrl(attribute(linkTag, "href"));
+    if (link) return link;
+  }
+  return "";
 }
 
 function extractImage(raw: string): string | undefined {
