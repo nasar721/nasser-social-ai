@@ -12,6 +12,7 @@ const ALLOWED_ORIGINS = new Set([
   "capacitor://localhost",
 ]);
 const MAX_BYTES = 1024 * 1024;
+const MAX_POSTS = 40;
 
 function corsHeadersFor(origin: string | null) {
   const headers: Record<string, string> = {
@@ -20,9 +21,7 @@ function corsHeadersFor(origin: string | null) {
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
-    headers["Access-Control-Allow-Origin"] = origin;
-  }
+  if (origin && ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
   return headers;
 }
 
@@ -36,24 +35,19 @@ function decodeEntities(value: string): string {
     .replace(/&#(\d+);/g, (_, n) => {
       const codePoint = Number(n);
       return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff &&
-        !(codePoint >= 0xd800 && codePoint <= 0xdfff)
-        ? String.fromCodePoint(codePoint)
-        : "";
+        !(codePoint >= 0xd800 && codePoint <= 0xdfff) ? String.fromCodePoint(codePoint) : "";
     })
     .replace(/&#x([\da-f]+);/gi, (_, n) => {
       const codePoint = parseInt(n, 16);
       return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff &&
-        !(codePoint >= 0xd800 && codePoint <= 0xdfff)
-        ? String.fromCodePoint(codePoint)
-        : ""
+        !(codePoint >= 0xd800 && codePoint <= 0xdfff) ? String.fromCodePoint(codePoint) : "";
     })
     .replace(/&amp;/gi, "&");
 }
 
 function xmlText(value: string): string {
-  let decoded = value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
-  // Blogger's RSS description contains HTML escaped as XML text; decode before stripping tags.
-  decoded = decodeEntities(decodeEntities(decoded));
+  const cdata = value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  const decoded = decodeEntities(decodeEntities(cdata));
   return decoded
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(?:p|div|h[1-6]|li|blockquote|section|article|tr)>/gi, "\n")
@@ -65,27 +59,54 @@ function xmlText(value: string): string {
     .trim();
 }
 
+function tag(item: string, name: string): string {
+  const escaped = name.replace(/[.*+?^{}()|[\]\\]/g, "\\$&");
+  const match = item.match(new RegExp(`<(?:[\\w.-]+:)?${escaped}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${escaped}\\s*>`, "i"));
+  return match?.[1] ?? "";
+}
+
+function attribute(tagText: string, name: string): string {
+  const escaped = name.replace(/[.*+?^{}()|[\]\\]/g, "\\$&");
+  return tagText.match(new RegExp(`\\b${escaped}\\s*=\\s*["']([^"']*)["']`, "i"))?.[1] ?? "";
+}
+
+function safeBlogUrl(raw: string): string {
+  try {
+    const url = new URL(xmlText(raw));
+    return url.protocol === "https:" && url.hostname === "nasar721.blogspot.com" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function extractLink(item: string): string {
+  const rssLink = safeBlogUrl(tag(item, "link"));
+  if (rssLink) return rssLink;
+  const linkTag = item.match(/<(?:[\w.-]+:)?link\b[^>]*\/?>/i)?.[0] ?? "";
+  return safeBlogUrl(attribute(linkTag, "href"));
+}
+
 function extractImage(raw: string): string | undefined {
   const decoded = decodeEntities(decodeEntities(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")));
-  const matches = [
+  const candidates = [
     ...decoded.matchAll(/(?:src|data-src)\s*=\s*["']([^"']+)["']/gi),
-    ...decoded.matchAll(/<(?:media:content|enclosure)\b[^>]*\b(?:url|href)\s*=\s*["']([^"']+)["']/gi),
+    ...decoded.matchAll(/<(?:media:content|media:thumbnail|enclosure)\b[^>]*\b(?:url|href)\s*=\s*["']([^"']+)["']/gi),
   ];
-  for (const match of matches) {
-    const candidate = (match[1] ?? "").split(",")[0].trim();
+  for (const match of candidates) {
     try {
-      const url = new URL(candidate);
-      const hostAllowed = url.hostname === "blogger.googleusercontent.com" ||
-        url.hostname.endsWith(".bp.blogspot.com");
-      if (url.protocol === "https:" && hostAllowed) return url.href;
-    } catch { /* ignore invalid image URLs */ }
+      const url = new URL((match[1] ?? "").split(",")[0].trim());
+      const host = url.hostname.toLowerCase();
+      const trustedHost = host === "blogger.googleusercontent.com" || host.endsWith(".bp.blogspot.com");
+      if (url.protocol === "https:" && trustedHost) return url.href;
+    } catch { /* ignore untrusted image URLs */ }
   }
   return undefined;
 }
 
-function tag(item: string, name: string): string {
-  const match = item.match(new RegExp(`<(?:[\\w.-]+:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${name}\\s*>`, "i"));
-  return match?.[1] ?? "";
+function isTrustedBloggerHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === "blogger.com" || host.endsWith(".blogger.com") ||
+    host === "blogspot.com" || host.endsWith(".blogspot.com");
 }
 
 Deno.serve(async (req: Request) => {
@@ -96,49 +117,53 @@ Deno.serve(async (req: Request) => {
       status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "method_not_allowed" }), {
       status: 405, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
+
   try {
+    // Follow Blogger's canonical redirects, then verify the final host before reading its response.
     const upstream = await fetch(FEED_URL, {
       method: "GET",
-      redirect: "error",
-      headers: { "Accept": "application/rss+xml, application/xml, text/xml" },
-      signal: AbortSignal.timeout(12000),
+      redirect: "follow",
+      headers: { "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml" },
+      signal: AbortSignal.timeout(15000),
     });
     if (!upstream.ok) throw new Error(`blogger_http_${upstream.status}`);
+    const finalUrl = new URL(upstream.url || FEED_URL);
+    if (finalUrl.protocol !== "https:" || !isTrustedBloggerHost(finalUrl.hostname)) {
+      throw new Error("blogger_redirect_not_allowed");
+    }
     const contentType = upstream.headers.get("content-type") ?? "";
-    if (!/xml|rss|text\/plain/i.test(contentType)) throw new Error("unexpected_feed_content_type");
+    if (!/xml|rss|atom|text\/plain/i.test(contentType)) throw new Error("unexpected_feed_content_type");
     const declaredLength = Number(upstream.headers.get("content-length") ?? "0");
     if (declaredLength > MAX_BYTES) throw new Error("feed_too_large");
     const xml = await upstream.text();
     if (new TextEncoder().encode(xml).byteLength > MAX_BYTES) throw new Error("feed_too_large");
     if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("unsafe_xml_declaration");
+    if (!/<(?:rss|feed|rdf:RDF)\b/i.test(xml)) throw new Error("invalid_blogger_feed");
 
     const channelTitle = xmlText(tag(xml, "title"));
-    const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0, 30);
-    const posts = items.map(([_, item], index) => {
-      const rawLink = xmlText(tag(item, "link"));
-      let link = "";
-      try {
-        const parsed = new URL(rawLink);
-        if (parsed.protocol === "https:" && parsed.hostname === "nasar721.blogspot.com") link = parsed.href;
-      } catch { /* ignore malformed links */ }
+    const entries = [...xml.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].slice(0, MAX_POSTS);
+    const posts = entries.map((match, index) => {
+      const item = match[2] ?? "";
+      const link = extractLink(item);
+      const content = tag(item, "content:encoded") || tag(item, "content") ||
+        tag(item, "description") || tag(item, "summary");
+      const imageSource = tag(item, "content:encoded") || tag(item, "description") ||
+        tag(item, "content") || tag(item, "summary");
       return {
         id: link || `blogger-${index}`,
         title: xmlText(tag(item, "title")),
-        publishedAt: xmlText(tag(item, "pubDate")),
+        publishedAt: xmlText(tag(item, "pubDate") || tag(item, "published") || tag(item, "updated")),
         link,
-        imageUrl: extractImage(tag(item, "description")) ?? extractImage(tag(item, "content:encoded")),
-        // Preserve the full readable text while extracting the first trusted Blogger image separately.
-        summary: xmlText(tag(item, "description")),
+        imageUrl: extractImage(imageSource) ?? extractImage(item),
+        summary: xmlText(content),
       };
-    }).filter((post) => post.title && post.link);
+    }).filter(post => post.title && post.link);
 
     return new Response(JSON.stringify({
       connected: true,
@@ -157,11 +182,12 @@ Deno.serve(async (req: Request) => {
       },
     });
   } catch (error) {
+    const reason = error instanceof Error ? error.message : "blogger_feed_unavailable";
     return new Response(JSON.stringify({
       connected: false,
       mode: "read_only",
       writeOperationsEnabled: false,
-      error: error instanceof Error ? error.message : "blogger_feed_unavailable",
+      error: reason,
     }), {
       status: 502,
       headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" },
