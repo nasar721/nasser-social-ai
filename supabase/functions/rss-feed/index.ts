@@ -73,7 +73,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(!response)throw new Error("rss_fetch_failed");
   if(!response.ok)throw new Error("feed_http_"+response.status);
-  const type=response.headers.get("content-type")||"";if(!/xml|rss|atom|text\\/plain/i.test(type))throw new Error("unsupported_feed_content_type");
+  const type=response.headers.get("content-type")||"";if(!/xml|rss|atom|text\/plain/i.test(type))throw new Error("unsupported_feed_content_type");
   const length=Number(response.headers.get("content-length")||0);if(length>MAX_BYTES)throw new Error("feed_too_large");
   const reader=response.body?.getReader();if(!reader)throw new Error("empty_feed_response");
   const chunks:Uint8Array[]=[];let total=0;
