@@ -133,6 +133,12 @@ export default function XPanel({ user }: { user: User | null }) {
       return;
     }
     setLastPostUrl(typeof data.url === 'string' ? data.url : '');
+    try {
+      const saved = JSON.parse(localStorage.getItem('nasser-x-published-posts') || '[]');
+      const history = Array.isArray(saved) ? saved : [];
+      history.unshift({ id: String(data.post_id || data.id || Date.now()), text, url: typeof data.url === 'string' ? data.url : '', published_at: new Date().toISOString(), status: 'published' });
+      localStorage.setItem('nasser-x-published-posts', JSON.stringify(history.slice(0, 100)));
+    } catch { /* local history is best-effort; never retry a successful publish */ }
     setDraft('');
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
     setStatus('أفادت X بنجاح إنشاء المنشور.');
