@@ -98,7 +98,10 @@ export default function BloggerPanel({ user }: { user: User | null }) {
       setResult(data as BloggerResult);
       if (!data.connected) setMessage(explainFeedError(data.error));
     } catch (error) {
-      const detail = error instanceof Error ? error.message : '';\n      setMessage(detail.toLowerCase().includes('failed to send a request') || detail.toLowerCase().includes('fetch')\n        ? 'تعذر الوصول إلى موصل Blogger من التطبيق. قد يكون السبب اتصال الشبكة أو إعدادات الوصول؛ أعد المحاولة بعد تحديث التطبيق.'\n        : explainFeedError(detail));
+      const detail = error instanceof Error ? error.message : '';
+      setMessage(detail.toLowerCase().includes('failed to send a request') || detail.toLowerCase().includes('fetch')
+        ? 'تعذر الوصول إلى موصل Blogger من التطبيق. قد يكون السبب اتصال الشبكة أو إعدادات الوصول؛ أعد المحاولة بعد تحديث التطبيق.'
+        : explainFeedError(detail));
     } finally {
       setBusy(false);
     }
