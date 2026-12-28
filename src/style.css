@@ -244,3 +244,52 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .integration-accordion-content{padding:0 10px 10px;border-top:1px solid #edf0f4}
 .integration-accordion-content>.panel{margin-top:10px}
 @media(max-width:520px){.integration-accordion>summary{min-height:60px;padding:11px 12px}.integration-accordion-action{font-size:9px}.integration-accordion-content{padding:0 7px 7px}.blogger-image-wrap,.blogger-image-placeholder{aspect-ratio:16/10}}
+
+
+/* NASSER brand identity — black, red, white with restrained gold accents */
+:root{
+  --nasser-black:#111111;
+  --nasser-red:#b3262d;
+  --nasser-white:#ffffff;
+  --nasser-gold:#c7a15b;
+}
+.sidebar{
+  background:linear-gradient(180deg,#101010 0%,#1b1b1d 100%);
+  color:#f4f4f4;
+}
+.brand{border-bottom-color:#ffffff20}
+.brand-mark.identity-monogram{
+  color:var(--nasser-white);
+  background:linear-gradient(145deg,var(--nasser-red),#751b21 58%,#171717);
+  border:1px solid #d4b36d;
+  border-radius:14px 14px 14px 5px;
+  box-shadow:0 8px 22px #b3262d35, inset 0 0 0 2px #ffffff12;
+  font-family:Arial,sans-serif;
+  font-size:27px;
+  letter-spacing:-2px;
+}
+.brand-copy{min-width:0}
+.brand-copy b{color:var(--nasser-white);letter-spacing:.7px}
+.brand-copy b span{color:#e05a60}
+.brand-copy .brand-tagline{
+  color:#d6b879;
+  font-size:9px;
+  letter-spacing:.15px;
+  margin-top:4px;
+}
+.workspace .avatar{
+  background:linear-gradient(145deg,var(--nasser-red),#721d23);
+  color:var(--nasser-white);
+  border:1px solid #d1ad66;
+}
+nav button.selected,nav button:hover{
+  background:#ffffff12;
+  color:#f3d7a0;
+}
+nav button.selected{box-shadow:inset -3px 0 var(--nasser-red)}
+.primary{
+  background:linear-gradient(135deg,#c3343b,#8f1e25);
+  box-shadow:0 7px 18px #b3262d24;
+}
+.primary:hover{box-shadow:0 10px 22px #b3262d35}
+.page-title .eyebrow,.welcome .eyebrow{color:#a77a3c}
