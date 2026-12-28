@@ -23,6 +23,18 @@ type BloggerResult = {
   error?: string;
 };
 
+function explainFeedError(code?: string): string {
+  const value = String(code || '').toLowerCase();
+  if (value.includes('origin_not_allowed')) return 'تم رفض عنوان اتصال التطبيق؛ راجعنا قائمة السماح لتشمل تطبيق Android والنسخة الرئيسية.';
+  if (value.includes('blogger_http_404')) return 'لم يعثر Blogger على الموجز المطلوب. تحقق من عنوان المدونة وإعدادات إتاحتها.';
+  if (value.includes('blogger_http_403') || value.includes('blogger_http_401')) return 'رفض Blogger إتاحة الموجز. قد تكون المدونة أو خلاصتها غير متاحة للعامة.';
+  if (value.includes('blogger_redirect_not_allowed')) return 'حوّل Blogger الطلب إلى نطاق غير معتمد؛ أوقفنا القراءة لحماية الاتصال.';
+  if (value.includes('invalid_blogger_feed') || value.includes('unexpected_feed_content_type')) return 'استجاب Blogger بمحتوى ليس موجز RSS أو Atom صالحًا.';
+  if (value.includes('timed out') || value.includes('timeout')) return 'استغرق جلب الموجز وقتًا أطول من المسموح. أعد المحاولة.';
+  if (value.includes('feed_too_large')) return 'حجم الموجز أكبر من الحد الآمن للقراءة.';
+  return 'تعذر جلب موجز Blogger حاليًا. تحقق من الاتصال ثم أعد المحاولة.';
+}
+
 export default function BloggerPanel({ user }: { user: User | null }) {
   const [result, setResult] = useState<BloggerResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,9 +96,12 @@ export default function BloggerPanel({ user }: { user: User | null }) {
       if (error) throw error;
       if (!data || typeof data.connected !== 'boolean') throw new Error('استجابة غير متوقعة من موصل Blogger.');
       setResult(data as BloggerResult);
-      if (!data.connected) setMessage('تعذر جلب موجز Blogger حاليًا. حاول التحديث لاحقًا.');
+      if (!data.connected) setMessage(explainFeedError(data.error));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'تعذر الاتصال بموصل Blogger.');
+      const detail = error instanceof Error ? error.message : '';
+      setMessage(detail.toLowerCase().includes('failed to send a request') || detail.toLowerCase().includes('fetch')
+        ? 'تعذر الوصول إلى موصل Blogger من التطبيق. قد يكون السبب اتصال الشبكة أو إعدادات الوصول؛ أعد المحاولة بعد تحديث التطبيق.'
+        : explainFeedError(detail));
     } finally {
       setBusy(false);
     }
