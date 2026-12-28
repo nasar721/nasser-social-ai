@@ -82,7 +82,7 @@ Deno.serve(async(req:Request)=>{
   const xml=new TextDecoder().decode(bytes);
   if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw new Error("unsafe_xml_declaration");
   if(!/<(?:rss|feed|rdf:RDF)\b/i.test(xml))throw new Error("invalid_feed_document");
-  const parsed=parseFeed(xml,url.href);
+  const parsed=parseFeed(xml,target.href);
   return new Response(JSON.stringify({ok:true,feedTitle:parsed.title,count:parsed.items.length,fetchedAt:new Date().toISOString(),items:parsed.items}),{headers});
  }catch(error){
   const message=error instanceof Error?error.message:"rss_fetch_failed";
