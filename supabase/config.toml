@@ -9,3 +9,6 @@ verify_jwt = false
 
 [functions.blogger-feed]
 verify_jwt = true
+
+[functions.rss-feed]
+verify_jwt = true
