@@ -24,7 +24,7 @@ export default function RSSPanel({user}:{user:{id:string}|null}){
  useEffect(()=>{
   let alive=true;
   const load=async()=>{
-   setLoadingSources(true);
+   setLoadingSources(true);setLoadedOwner('');setSources([]);setItems([]);
    let local:FeedSource[]=[DEFAULT_FEED];
    try{const raw=localStorage.getItem(storageKey(owner));const saved=raw?JSON.parse(raw):null;if(Array.isArray(saved))local=saved;}catch{}
    if(!user){if(alive){setSources(local);setLoadedOwner(owner);setLoadingSources(false);}return;}
