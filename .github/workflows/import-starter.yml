@@ -48,5 +48,8 @@ jobs:
       - name: Type-check authenticated RSS Edge Function
         run: deno check --node-modules-dir=auto supabase/functions/rss-feed/index.ts
 
+      - name: Type-check read-only Blogger feed Edge Function
+        run: deno check supabase/functions/blogger-feed/index.ts
+
       - name: Verify TypeScript and Vite production build
         run: npm run build
