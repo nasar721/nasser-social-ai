@@ -19,3 +19,5 @@ The source repository declares **CC0 1.0** in its LICENSE. The app downloads the
 
 ## Offline and privacy
 The first successful source sync is required to cache the data. The cache is device/browser-local and is not uploaded to Supabase.
+
+The interface displays a separate name heading for Allah-name entries while retaining their accompanying description as the body text. Local-storage write failures are surfaced to the user rather than silently reported as a durable cache.
