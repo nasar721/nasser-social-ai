@@ -3,7 +3,14 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const MAX_BYTES = 1024 * 1024;
 const MAX_ITEMS = 50;
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain", "metadata.google.internal"]);
-const ALLOWED_ORIGINS = new Set(["https://nasser-social-ai.vercel.app","https://nasser-social-j13383f59-nasar721.vercel.app","https://localhost","http://localhost","capacitor://localhost"]);
+const ALLOWED_ORIGINS = new Set(["https://nasser-social-ai.vercel.app","https://localhost","http://localhost","capacitor://localhost"]);
+function isAllowedOrigin(origin:string):boolean {
+ if(ALLOWED_ORIGINS.has(origin))return true;
+ try {
+  const u=new URL(origin);
+  return u.protocol==="https:"&&u.hostname.endsWith(".vercel.app")&&u.hostname.startsWith("nasser-social-ai-");
+ } catch { return false; }
+}
 
 function isPrivateV4(ip:string):boolean {
  const p=ip.split(".").map(Number); if(p.length!==4||p.some(n=>!Number.isInteger(n)||n<0||n>255))return true;
@@ -45,8 +52,8 @@ function parseFeed(xml:string,base:string){
 Deno.serve(async(req:Request)=>{
  const origin=req.headers.get("origin");
  const headers:Record<string,string>={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"};
- if(origin&&ALLOWED_ORIGINS.has(origin))headers["Access-Control-Allow-Origin"]=origin;
- if(origin&&!ALLOWED_ORIGINS.has(origin))return new Response(JSON.stringify({ok:false,error:"origin_not_allowed"}),{status:403,headers});
+ if(origin&&isAllowedOrigin(origin))headers["Access-Control-Allow-Origin"]=origin;
+ if(origin&&!isAllowedOrigin(origin))return new Response(JSON.stringify({ok:false,error:"origin_not_allowed"}),{status:403,headers});
  if(req.method==="OPTIONS")return new Response("ok",{headers});
  if(req.method!=="POST")return new Response(JSON.stringify({ok:false,error:"method_not_allowed"}),{status:405,headers});
  try{
