@@ -46,7 +46,7 @@ jobs:
         run: deno check supabase/functions/social-reports/index.ts
 
       - name: Type-check authenticated RSS Edge Function
-        run: deno check supabase/functions/rss-feed/index.ts
+        run: deno check --node-modules-dir=auto supabase/functions/rss-feed/index.ts
 
       - name: Verify TypeScript and Vite production build
         run: npm run build
