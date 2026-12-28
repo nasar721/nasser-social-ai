@@ -3,15 +3,16 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const MAX_BYTES = 1024 * 1024;
 const MAX_ITEMS = 50;
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain", "metadata.google.internal"]);
+const ALLOWED_ORIGINS = new Set(["https://nasser-social-ai.vercel.app","https://nasser-social-j13383f59-nasar721.vercel.app","https://localhost","http://localhost","capacitor://localhost"]);
 
 function isPrivateV4(ip:string):boolean {
  const p=ip.split(".").map(Number); if(p.length!==4||p.some(n=>!Number.isInteger(n)||n<0||n>255))return true;
  const [a,b]=p;
- return a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===0)||(a===192&&b===168)||(a===198&&(b===18||b===19))||(a===203&&b===0);
+ return a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b<=2)||(a===192&&b===88&&p[2]===99)||(a===192&&b===168)||(a===198&&(b===18||b===19||b===51&&p[2]===100))||(a===203&&b===0&&p[2]===113);
 }
 function isPrivateV6(ip:string):boolean {
  const v=ip.toLowerCase().split("%")[0];
- return v==="::"||v==="::1"||v.startsWith("fc")||v.startsWith("fd")||v.startsWith("fe8")||v.startsWith("fe9")||v.startsWith("fea")||v.startsWith("feb")||v.startsWith("ff")||v.startsWith("2001:db8");
+ return v==="::"||v==="::1"||v.startsWith("::ffff:")||v.startsWith("fc")||v.startsWith("fd")||v.startsWith("fe8")||v.startsWith("fe9")||v.startsWith("fea")||v.startsWith("feb")||v.startsWith("ff")||v.startsWith("2001:db8");
 }
 async function validateUrl(raw:string):Promise<URL>{
  const u=new URL(raw);
@@ -42,7 +43,10 @@ function parseFeed(xml:string,base:string){
  return {title:plain(tag(xml,isAtom?"title":"title"))||new URL(base).hostname,items};
 }
 Deno.serve(async(req:Request)=>{
- const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Access-Control-Allow-Origin":req.headers.get("origin")||"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"};
+ const origin=req.headers.get("origin");
+ const headers:Record<string,string>={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"};
+ if(origin&&ALLOWED_ORIGINS.has(origin))headers["Access-Control-Allow-Origin"]=origin;
+ if(origin&&!ALLOWED_ORIGINS.has(origin))return new Response(JSON.stringify({ok:false,error:"origin_not_allowed"}),{status:403,headers});
  if(req.method==="OPTIONS")return new Response("ok",{headers});
  if(req.method!=="POST")return new Response(JSON.stringify({ok:false,error:"method_not_allowed"}),{status:405,headers});
  try{
