@@ -24,6 +24,7 @@ export default function XPanel({ user }: { user: User | null }) {
   const [autoSettings, setAutoSettings] = useState<any>(null);
   const publishGuard = useRef(false);
   const active = accounts.find(account => account.connection_status === 'connected');
+  const historyKey = user?.id ? `nasser-x-published-posts:${user.id}` : 'nasser-x-published-posts:anonymous';
 
   async function loadAutomation(accountId: string) {
     const { data, error } = await supabase.functions.invoke('x-oauth', {
@@ -134,10 +135,10 @@ export default function XPanel({ user }: { user: User | null }) {
     }
     setLastPostUrl(typeof data.url === 'string' ? data.url : '');
     try {
-      const saved = JSON.parse(localStorage.getItem('nasser-x-published-posts') || '[]');
+      const saved = JSON.parse(localStorage.getItem(historyKey) || '[]');
       const history = Array.isArray(saved) ? saved : [];
       history.unshift({ id: String(data.post_id || data.id || Date.now()), text, url: typeof data.url === 'string' ? data.url : '', published_at: new Date().toISOString(), status: 'published' });
-      localStorage.setItem('nasser-x-published-posts', JSON.stringify(history.slice(0, 100)));
+      localStorage.setItem(historyKey, JSON.stringify(history.slice(0, 100)));
     } catch { /* local history is best-effort; never retry a successful publish */ }
     setDraft('');
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
