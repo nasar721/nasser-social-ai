@@ -59,11 +59,27 @@ Deno.serve(async(req:Request)=>{
  try{
   const body=await req.json();if(typeof body?.feed_url!=="string"||body.feed_url.length>2048)throw new Error("invalid_feed_url");
   const url=await validateUrl(body.feed_url);
-  const response=await fetch(url.href,{method:"GET",redirect:"error",headers:{Accept:"application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9"},signal:AbortSignal.timeout(12000)});
+  let target=url;
+  let response:Response|null=null;
+  for(let redirect=0;redirect<=3;redirect++){
+   response=await fetch(target.href,{method:"GET",redirect:"manual",headers:{Accept:"application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9"},signal:AbortSignal.timeout(12000)});
+   if([301,302,303,307,308].includes(response.status)){
+    const location=response.headers.get("location");
+    if(!location||redirect===3)throw new Error("feed_redirect_limit");
+    target=await validateUrl(new URL(location,target.href).href);
+    continue;
+   }
+   break;
+  }
+  if(!response)throw new Error("rss_fetch_failed");
   if(!response.ok)throw new Error("feed_http_"+response.status);
-  const type=response.headers.get("content-type")||"";if(!/xml|rss|atom|text\/plain/i.test(type))throw new Error("unsupported_feed_content_type");
+  const type=response.headers.get("content-type")||"";if(!/xml|rss|atom|text\\/plain/i.test(type))throw new Error("unsupported_feed_content_type");
   const length=Number(response.headers.get("content-length")||0);if(length>MAX_BYTES)throw new Error("feed_too_large");
-  const xml=await response.text();if(new TextEncoder().encode(xml).byteLength>MAX_BYTES)throw new Error("feed_too_large");
+  const reader=response.body?.getReader();if(!reader)throw new Error("empty_feed_response");
+  const chunks:Uint8Array[]=[];let total=0;
+  while(true){const part=await reader.read();if(part.done)break;total+=part.value.byteLength;if(total>MAX_BYTES){await reader.cancel();throw new Error("feed_too_large");}chunks.push(part.value);}
+  const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  const xml=new TextDecoder().decode(bytes);
   if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw new Error("unsafe_xml_declaration");
   if(!/<(?:rss|feed|rdf:RDF)\b/i.test(xml))throw new Error("invalid_feed_document");
   const parsed=parseFeed(xml,url.href);
