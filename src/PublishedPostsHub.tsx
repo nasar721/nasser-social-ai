@@ -7,7 +7,7 @@ type Platform = 'all' | 'x' | 'facebook' | 'mastodon' | 'blogger';
 type Post = { id:string; platform:Exclude<Platform,'all'>; text:string; date:string|null; url:string|null; status:string; account?:string };
 const labels:Record<Platform,string>={all:'الكل',x:'X',facebook:'Facebook',mastodon:'Mastodon',blogger:'Blogger'};
 const icons:Record<Exclude<Platform,'all'>,any>={x:MessageCircle,facebook:Facebook,mastodon:Globe,blogger:Rss};
-const localXPosts=():Post[]=>{try{const value=JSON.parse(localStorage.getItem('nasser-x-published-posts')||'[]');return Array.isArray(value)?value.filter((p:any)=>p&&typeof p.text==='string').map((p:any)=>({id:String(p.id),platform:'x' as const,text:p.text,date:p.published_at||null,url:p.url||null,status:p.status||'published'})):[];}catch{return[];}};
+const localXPosts=(userId:string):Post[]=>{try{const value=JSON.parse(localStorage.getItem(`nasser-x-published-posts:${userId}`)||'[]');return Array.isArray(value)?value.filter((p:any)=>p&&typeof p.text==='string').map((p:any)=>({id:String(p.id),platform:'x' as const,text:p.text,date:p.published_at||null,url:p.url||null,status:p.status||'published'})):[];}catch{return[];}};
 
 export default function PublishedPostsHub({user}:{user:User|null}){
  const [platform,setPlatform]=useState<Platform>('all');
@@ -16,7 +16,7 @@ export default function PublishedPostsHub({user}:{user:User|null}){
  const [messages,setMessages]=useState<string[]>([]);
  const load=useCallback(async()=>{
   if(!user){setPosts([]);setMessages(['سجّل الدخول لعرض منشورات حساباتك المرتبطة.']);return;}
-  setBusy(true);const next:Post[]=localXPosts();const notes:string[]=[];
+  setBusy(true);const next:Post[]=localXPosts(user.id);const notes:string[]=[];
   const [mastodon,blogger,facebook]=await Promise.all([
    supabase.functions.invoke('mastodon-oauth',{body:{action:'status'}}),
    supabase.functions.invoke('blogger-feed',{body:{}}),
