@@ -79,6 +79,35 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
       return Number.isFinite(time) && time >= since;
     });
   }, [posts, days]);
+  const previousPeriodPosts = useMemo(() => {
+    if (!days) return [];
+    const now = Date.now();
+    const end = now - days * 86400000;
+    const start = end - days * 86400000;
+    return posts.filter(p => {
+      const time = p.published_at ? new Date(p.published_at).getTime() : NaN;
+      return Number.isFinite(time) && time >= start && time < end;
+    });
+  }, [posts, days]);
+  const interactionTotal = (items: ImportedPost[]) => items.reduce((sum, post) =>
+    sum + (Number(post.metrics?.likes) || 0) + (Number(post.metrics?.comments) || 0) + (Number(post.metrics?.shares) || 0), 0);
+  const previousEngagement = interactionTotal(previousPeriodPosts);
+  const comparisonLabel = (current: number, previous: number) => {
+    if (previous === 0) return current > 0 ? "نشاط جديد مقارنة بالفترة السابقة" : "لا توجد بيانات مقارنة";
+    const change = Math.round(((current - previous) / previous) * 100);
+    return `${change > 0 ? "+" : ""}${fmt(change)}% مقارنة بالفترة السابقة`;
+  };
+  const sourceBreakdown = useMemo(() => {
+    const grouped = new Map<string, { posts: number; engagement: number }>();
+    for (const post of periodPosts) {
+      const key = post.source || "غير محدد";
+      const item = grouped.get(key) || { posts: 0, engagement: 0 };
+      item.posts += 1;
+      item.engagement += (Number(post.metrics?.likes) || 0) + (Number(post.metrics?.comments) || 0) + (Number(post.metrics?.shares) || 0);
+      grouped.set(key, item);
+    }
+    return [...grouped.entries()].map(([source, values]) => ({ source, ...values })).sort((a, b) => b.posts - a.posts);
+  }, [periodPosts]);
   const totals = useMemo(() => periodPosts.reduce((a, p) => ({
     likes: a.likes + (Number(p.metrics?.likes) || 0),
     comments: a.comments + (Number(p.metrics?.comments) || 0),
@@ -144,6 +173,20 @@ export default function ReportsPanel({ user, posts, draftsCount }: Props) {
     <div className="panel"><h3>تفصيل التفاعل المستورد</h3><div className="stats">
       {[["الإعجابات", totals.likes], ["التعليقات", totals.comments], ["المشاركات", totals.shares]].map(([name, value]) => <article className="stat" key={String(name)}><div className="stat-top">{name}</div><strong>{fmt(Number(value))}</strong></article>)}
     </div>{periodPosts.length === 0 && <p className="muted">لا توجد منشورات مؤرخة في الفترة المحددة؛ جرّب فترة أوسع أو استورد ملفًا.</p>}</div>
+    {days > 0 && <div className="panel">
+      <h3>مقارنة الفترة السابقة</h3>
+      <p className="muted">مقارنة آخر {fmt(days)} يومًا بالفترة السابقة المماثلة، اعتمادًا على المنشورات المستوردة المؤرخة فقط.</p>
+      <div className="stats">
+        <article className="stat"><div className="stat-top">المنشورات</div><strong>{fmt(periodPosts.length)}</strong><small>{comparisonLabel(periodPosts.length, previousPeriodPosts.length)}</small></article>
+        <article className="stat"><div className="stat-top">التفاعل</div><strong>{fmt(engagement)}</strong><small>{comparisonLabel(engagement, previousEngagement)}</small></article>
+      </div>
+    </div>}
+    <div className="panel">
+      <h3>توزيع المنشورات حسب المصدر</h3>
+      {sourceBreakdown.length ? <div className="post-list">{sourceBreakdown.map(item => <article className="post-row" key={item.source}>
+        <b>{item.source}</b><small>{fmt(item.posts)} منشور · {fmt(item.engagement)} تفاعل · متوسط {fmt(item.posts ? Math.round(item.engagement / item.posts) : 0)} لكل منشور</small>
+      </article>)}</div> : <p className="muted">لا توجد بيانات مصدر ضمن الفترة المحددة.</p>}
+    </div>
 
     <div className="panel">
       <h3>أفضل المنشورات حسب التفاعل</h3>
