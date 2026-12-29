@@ -122,6 +122,36 @@ export default function App(){
  const nextPosts=loadOwnerData<Post[]>(`nsa_posts:${nextOwner}`,'nsa_posts');const nextDrafts=loadOwnerData<Draft[]>(`nsa_drafts:${nextOwner}`,'nsa_drafts');postsRef.current=nextPosts;draftsRef.current=nextDrafts;setPosts(nextPosts);setDrafts(nextDrafts);storageOwnerRef.current=nextOwner;setStorageOwner(nextOwner);setTitle('');setBody('');setEditingId(null);hydratedRef.current=true;setSessionReady(true);
  }setUser(session?.user??null);setCloudState(session?.user?'متصل بالسحابة':'لم تسجل الدخول');};supabase.auth.getSession().then(({data})=>{if(alive)applySession(data.session);});const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{if(alive)applySession(session);});return()=>{alive=false;subscription.unsubscribe();};},[]);
  useEffect(()=>{
+  if(!user||!sessionReady)return;
+  let active=true;
+  void (async()=>{
+   const {data,error}=await supabase.from('content_drafts')
+    .select('id,title,body,status,updated_at,planned_for')
+    .eq('user_id',user.id)
+    .in('status',['draft','ready'])
+    .order('updated_at',{ascending:false})
+    .limit(200);
+   if(!active)return;
+   if(error){setMessage('تعذر تحميل المسودات السحابية؛ احتفظنا بالنسخة المحلية.');return;}
+   const cloudDrafts:Draft[]=(data||[]).map((row:any)=>({
+    id:String(row.id),
+    title:String(row.title||'مسودة جديدة'),
+    body:String(row.body||''),
+    status:row.status==='ready'?'ready':'draft',
+    updatedAt:String(row.updated_at||new Date().toISOString()),
+    plannedFor:row.planned_for||null,
+   }));
+   if(!cloudDrafts.length)return;
+   setDrafts(current=>{
+    const byId=new Map(current.map(item=>[item.id,item]));
+    for(const item of cloudDrafts)byId.set(item.id,item);
+    return [...byId.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+   });
+   setMessage(`تمت مزامنة ${cloudDrafts.length} مسودة من حسابك السحابي.`);
+  })();
+  return()=>{active=false;};
+ },[user?.id,sessionReady]);
+ useEffect(()=>{
   let alive=true;
   let removeListener:(()=>void)|undefined;
   const processAuthUrl=async(rawUrl:string)=>{
