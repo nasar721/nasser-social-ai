@@ -39,6 +39,9 @@ jobs:
           deno-version: v2.x
           cache: true
 
+      - name: Type-check Telegram bot Edge Function
+        run: deno check supabase/functions/telegram-bot/index.ts
+
       - name: Type-check scheduled publishing Edge Function
         run: deno check supabase/functions/social-scheduler/index.ts
 
