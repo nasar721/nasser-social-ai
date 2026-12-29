@@ -1,0 +1,47 @@
+name: NASSER AI GitHub failure alerts
+
+on:
+  workflow_run:
+    workflows:
+      - Verify application
+      - Android APK
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+jobs:
+  notify-telegram:
+    if: >-
+      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'timed_out')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send failure alert to Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.NASSER_TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.NASSER_TELEGRAM_CHAT_ID }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$BOT_TOKEN" || -z "$CHAT_ID" ]]; then
+            echo "::warning::Telegram alert secrets are not configured; no message was sent."
+            exit 0
+          fi
+          message="تنبيه NASSER AI: فشل فحص GitHub Actions على الفرع main.
+          Workflow: $RUN_NAME
+          النتيجة: $RUN_CONCLUSION
+          التفاصيل: $RUN_URL"
+          payload="$(jq -n --arg chat_id "$CHAT_ID" --arg text "$message" '{chat_id:$chat_id,text:$text,disable_web_page_preview:true}')"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Content-Type: application/json" \
+            --data "$payload" \
+            "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" >/dev/null
