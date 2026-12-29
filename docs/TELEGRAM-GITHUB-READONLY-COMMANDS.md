@@ -39,3 +39,9 @@ If a command returns a permission error, add only the corresponding missing **re
 - The owner is fixed to `nasar721`; user-supplied input is limited to a validated repository name or numeric pull request number.
 - The existing webhook secret and Telegram user allowlist remain required.
 - This command expansion is integrated into the main branch after review. Deploy the Edge Function from main after confirming the required server-side secrets.
+
+## Interactive Telegram dashboard
+
+Send `/panel` to open an inline keyboard for repositories, pull requests, issues, branches, recent commits, and GitHub Actions runs. Button callbacks are restricted to the configured Telegram user allowlist and execute GitHub GET requests only. The panel does not expose write, merge, dispatch, or rerun actions.
+
+The Telegram webhook must receive both `message` and `callback_query` updates. If `setWebhook` was configured with an explicit `allowed_updates` list, include both values; do not change the webhook secret or the allowed-user list.
