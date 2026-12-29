@@ -157,6 +157,41 @@ async function verifyAndSaveTelegramChannel(username: string, addedBy: number) {
   return row;
 }
 
+
+async function discoverChannelFromPost(channel: any) {
+  // This bot installation is currently configured for one primary owner.
+  // Do not guess ownership when multiple authorized Telegram users exist.
+  if (allowedUsers.size !== 1 || !channel?.id || channel?.type !== "channel") return;
+  const addedBy = Number([...allowedUsers][0]);
+  if (!Number.isSafeInteger(addedBy)) return;
+  try {
+    const me = (await telegram("getMe", {})).result;
+    const botMember = (await telegram("getChatMember", { chat_id: channel.id, user_id: me.id })).result;
+    const ownerMember = (await telegram("getChatMember", { chat_id: channel.id, user_id: addedBy })).result;
+    const botCanPost = botMember?.status === "creator" ||
+      (botMember?.status === "administrator" && botMember?.can_post_messages === true);
+    const ownerIsAdmin = ownerMember?.status === "creator" || ownerMember?.status === "administrator";
+    if (!botCanPost || !ownerIsAdmin) return;
+    const existing = await telegramDb(`telegram_managed_channels?select=chat_id&chat_id=eq.${channel.id}`) as any[];
+    if (existing.length) return;
+    await telegramDb("telegram_managed_channels", {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify([{
+        chat_id: channel.id,
+        username: channel.username ?? null,
+        title: channel.title ?? "قناة Telegram",
+        chat_type: "channel",
+        can_post_messages: true,
+        added_by_telegram_id: addedBy,
+        status: "active",
+      }]),
+    });
+  } catch (error) {
+    console.error("Telegram channel discovery failed", error);
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!BOT_TOKEN || !WEBHOOK_SECRET || !OPENAI_API_KEY || allowedUsers.size === 0) {
@@ -169,6 +204,11 @@ Deno.serve(async (req: Request) => {
 
   let update: any;
   try { update = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
+
+  if (update?.channel_post?.chat) {
+    await discoverChannelFromPost(update.channel_post.chat);
+    return json({ ok: true, channel_discovery: true });
+  }
 
   const callback = update?.callback_query;
   if (callback) {
