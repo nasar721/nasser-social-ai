@@ -116,7 +116,7 @@ async function telegramDb(path: string, init: RequestInit = {}) {
 }
 
 function extractChannelUsernames(value: string) {
-  const matches = value.match(/@[A-Za-z0-9_]{5,32}|https?:\\/\\/t\\.me\\/[A-Za-z0-9_]{5,32}/g) ?? [];
+  const matches = value.match(/@[A-Za-z0-9_]{5,32}|https?:\/\/t\.me\/[A-Za-z0-9_]{5,32}/g) ?? [];
   return [...new Set(matches.map((item) => item.startsWith("@")
     ? item.slice(1)
     : new URL(item).pathname.split("/").filter(Boolean)[0]))].filter(Boolean);
