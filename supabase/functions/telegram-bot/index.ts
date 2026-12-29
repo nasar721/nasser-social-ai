@@ -15,7 +15,7 @@ function githubCommandRepo(parts: string[]) {
   const value = (parts[1] ?? "nasser-social-ai").trim();
   return validRepoName(value) ? value : null;
 }
-\nasync function githubGet(path: string) {
+async function githubGet(path: string) {
   if (!GITHUB_TOKEN) return null;
   const response = await fetch(`https://api.github.com${path}`, {
     headers: {
