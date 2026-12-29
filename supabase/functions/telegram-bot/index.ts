@@ -4,6 +4,8 @@ const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
 const MODEL = Deno.env.get("OPENAI_MODEL") ?? "gpt-4.1-mini";
 const GITHUB_TOKEN = Deno.env.get("GITHUB_READONLY_TOKEN") ?? "";
 const GITHUB_OWNER = "nasar721";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 
 async function sendGithubText(chatId: number | string, value: string) {
@@ -95,6 +97,59 @@ async function telegram(method: string, payload: Record<string, unknown>) {
   return data;
 }
 
+
+
+async function telegramDb(path: string, init: RequestInit = {}) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error("telegram_channel_storage_unavailable");
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      "content-type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  });
+  if (!response.ok) throw new Error("telegram_channel_storage_error");
+  if (response.status === 204) return null;
+  return await response.json();
+}
+
+function extractChannelUsernames(value: string) {
+  const matches = value.match(/@[A-Za-z0-9_]{5,32}|https?:\\/\\/t\\.me\\/[A-Za-z0-9_]{5,32}/g) ?? [];
+  return [...new Set(matches.map((item) => item.startsWith("@")
+    ? item.slice(1)
+    : new URL(item).pathname.split("/").filter(Boolean)[0]))].filter(Boolean);
+}
+
+async function verifyAndSaveTelegramChannel(username: string, addedBy: number) {
+  const chat = (await telegram("getChat", { chat_id: `@${username}` })).result;
+  if (chat?.type !== "channel" || !chat?.id) throw new Error("not_a_channel");
+  const me = (await telegram("getMe", {})).result;
+  const botMember = (await telegram("getChatMember", { chat_id: chat.id, user_id: me.id })).result;
+  const ownerMember = (await telegram("getChatMember", { chat_id: chat.id, user_id: addedBy })).result;
+  const botIsAdmin = botMember?.status === "creator" ||
+    (botMember?.status === "administrator" && botMember?.can_post_messages === true);
+  const callerIsAdmin = ownerMember?.status === "creator" || ownerMember?.status === "administrator";
+  if (!botIsAdmin) throw new Error("bot_missing_post_permission");
+  if (!callerIsAdmin) throw new Error("caller_not_channel_admin");
+  const row = {
+    chat_id: chat.id,
+    username: chat.username ?? username,
+    title: chat.title ?? username,
+    chat_type: chat.type,
+    can_post_messages: true,
+    added_by_telegram_id: addedBy,
+    status: "active",
+  };
+  await telegramDb("telegram_managed_channels?on_conflict=chat_id", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify([row]),
+  });
+  return row;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!BOT_TOKEN || !WEBHOOK_SECRET || !OPENAI_API_KEY || allowedUsers.size === 0) {
@@ -179,7 +234,7 @@ Deno.serve(async (req: Request) => {
   if (text === "/start" || text === "/help") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "مرحباً بك في NASSER AI. أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
+      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /pausechannel @username، /resumechannel @username. أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
     });
     return json({ ok: true });
   }
@@ -302,6 +357,68 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true });
   }
 
+
+
+  if (command === "/channels") {
+    try {
+      const rows = await telegramDb("telegram_managed_channels?select=title,username,category,status,auto_publish_enabled,can_post_messages&order=title.asc") as any[];
+      const lines = rows.map((row, index) =>
+        `${index + 1}. ${row.title} — ${row.username ? "@" + row.username : "قناة خاصة"}\\nالتصنيف: ${row.category} | الحالة: ${row.status === "active" ? "نشطة" : "متوقفة"} | النشر التلقائي: ${row.auto_publish_enabled ? "مفعّل" : "متوقف"}`);
+      await sendGithubText(chatId, lines.length
+        ? `القنوات المرتبطة (${rows.length}):\\n\\n${lines.join("\\n\\n")}`
+        : "لا توجد قنوات مسجلة بعد. أضف عدة قنوات دفعة واحدة باستخدام /addchannels @channel1 @channel2");
+    } catch {
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر قراءة قائمة القنوات من قاعدة البيانات. تحقق من إعداد التخزين الخادمي." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/addchannels") {
+    const usernames = extractChannelUsernames(text.slice(commandParts[0].length));
+    if (!usernames.length) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /addchannels @channel1 @channel2 أو أرسل روابط t.me للقنوات العامة." });
+      return json({ ok: true });
+    }
+    const outcomes: string[] = [];
+    for (const username of usernames.slice(0, 30)) {
+      try {
+        const row = await verifyAndSaveTelegramChannel(username, fromId);
+        outcomes.push(`✅ ${row.title} (@${row.username}) — تم التحقق والحفظ، والنشر التلقائي متوقف.`);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "unknown";
+        const message = reason === "bot_missing_post_permission" ? "البوت ليس مشرفاً بصلاحية نشر الرسائل"
+          : reason === "caller_not_channel_admin" ? "حسابك ليس مشرفاً في القناة"
+          : reason === "not_a_channel" ? "المعرّف ليس قناة عامة"
+          : "تعذر الوصول أو التحقق من القناة";
+        outcomes.push(`❌ @${username} — ${message}.`);
+      }
+    }
+    if (usernames.length > 30) outcomes.push("تمت معالجة أول 30 قناة فقط؛ أرسل البقية في دفعة أخرى.");
+    await sendGithubText(chatId, `نتيجة ربط القنوات:\\n\\n${outcomes.join("\\n")}`);
+    return json({ ok: true });
+  }
+
+  if (command === "/pausechannel" || command === "/resumechannel") {
+    const usernames = extractChannelUsernames(text.slice(commandParts[0].length));
+    if (usernames.length !== 1) {
+      await telegram("sendMessage", { chat_id: chatId, text: `استخدم ${command} @channel_username` });
+      return json({ ok: true });
+    }
+    try {
+      const status = command === "/pausechannel" ? "paused" : "active";
+      const rows = await telegramDb(`telegram_managed_channels?username=eq.${encodeURIComponent(usernames[0])}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ status, updated_at: new Date().toISOString() }),
+      }) as any[];
+      await telegram("sendMessage", { chat_id: chatId, text: rows.length
+        ? `تم ${status === "paused" ? "إيقاف" : "استئناف"} إدارة القناة @${usernames[0]}. النشر التلقائي لا يزال متوقفاً.`
+        : "القناة غير مسجلة. استخدم /addchannels أولاً." });
+    } catch {
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر تحديث حالة القناة." });
+    }
+    return json({ ok: true });
+  }
 
   if (command === "/review" || command === "/audit") {
     if (!GITHUB_TOKEN) {
