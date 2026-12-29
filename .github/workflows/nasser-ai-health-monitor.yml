@@ -33,12 +33,16 @@ jobs:
           check_url() {
             local label="$1"
             local url="$2"
-            if curl --fail --silent --show-error --location \
+            local status
+            status="$(curl --silent --show-error --location \
               --connect-timeout 10 --max-time 20 --retry 2 --retry-delay 3 \
-              "$url" >/dev/null; then
-              echo "PASS: $label"
+              --output /dev/null --write-out '%{http_code}' "$url" || true)"
+            # Supabase Auth health may require an API key and return 401;
+            # that still confirms the gateway is reachable and responding.
+            if [[ "$status" =~ ^2[0-9][0-9]$ || "$status" == "401" ]]; then
+              echo "PASS: $label (HTTP $status)"
             else
-              echo "FAIL: $label ($url)"
+              echo "FAIL: $label (HTTP ${status:-000}, $url)"
               failed=1
             fi
           }
