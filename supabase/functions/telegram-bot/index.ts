@@ -64,7 +64,65 @@ Deno.serve(async (req: Request) => {
 
   let update: any;
   try { update = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
-  const message = update?.message;
+
+  const callback = update?.callback_query;
+  if (callback) {
+    const callbackUserId = callback.from?.id;
+    const callbackChatId = callback.message?.chat?.id;
+    const action = typeof callback.data === "string" ? callback.data : "";
+    if (!callbackUserId || !callbackChatId || !allowedUsers.has(String(callbackUserId))) {
+      await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "غير مصرح بهذا الإجراء.", show_alert: true });
+      return json({ ok: true, ignored: true });
+    }
+    if (!/^panel:(repos|prs|issues|branches|commits|runs|help)$/.test(action)) {
+      await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "زر غير صالح.", show_alert: true });
+      return json({ ok: true, ignored: true });
+    }
+    await telegram("answerCallbackQuery", { callback_query_id: callback.id });
+    if (action === "panel:help") {
+      await telegram("sendMessage", { chat_id: callbackChatId, text: "أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs، /pr الرقم، /issues، /branches، /commits، /runs، /checks الرقم. استخدم /panel لفتح لوحة التحكم." });
+      return json({ ok: true });
+    }
+    if (!GITHUB_TOKEN) {
+      await telegram("sendMessage", { chat_id: callbackChatId, text: "تكامل GitHub غير مفعّل. راجع إعدادات الخادم." });
+      return json({ ok: true });
+    }
+    try {
+      let output = "";
+      if (action === "panel:repos") {
+        const items = await githubGet("/user/repos?visibility=all&sort=updated&per_page=10") as any[];
+        const lines = items.map((item) => `• ${item.full_name}${item.private ? " (خاص)" : ""} — ${item.default_branch}`);
+        output = lines.length ? "أحدث مستودعات GitHub لديك:\\n" + lines.join("\\n") : "لا توجد مستودعات متاحة.";
+      } else if (action === "panel:prs") {
+        const items = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/pulls?state=open&sort=updated&direction=desc&per_page=10`) as any[];
+        const lines = items.map((item) => `#${item.number} ${item.title} — ${item.draft ? "مسودة" : "مفتوح"}\\n${item.html_url}`);
+        output = lines.length ? "طلبات السحب المفتوحة:\\n\\n" + lines.join("\\n\\n") : "لا توجد طلبات سحب مفتوحة.";
+      } else if (action === "panel:issues") {
+        const items = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/issues?state=open&sort=updated&direction=desc&per_page=20`) as any[];
+        const issues = items.filter((item) => !item.pull_request).slice(0, 10);
+        const lines = issues.map((item) => `#${item.number} ${item.title}\\n${item.html_url}`);
+        output = lines.length ? "المشكلات المفتوحة:\\n\\n" + lines.join("\\n\\n") : "لا توجد مشكلات مفتوحة.";
+      } else if (action === "panel:branches") {
+        const items = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/branches?per_page=15`) as any[];
+        const lines = items.map((item) => `• ${item.name}${item.protected ? " — محمي" : ""}`);
+        output = lines.length ? "فروع المستودع:\\n" + lines.join("\\n") : "لم يتم العثور على فروع.";
+      } else if (action === "panel:commits") {
+        const items = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/commits?per_page=8`) as any[];
+        const lines = items.map((item) => `• ${String(item.sha).slice(0, 7)} — ${String(item.commit?.message ?? "بدون رسالة").split("\\n")[0]}\\n${item.html_url}`);
+        output = lines.length ? "آخر الالتزامات:\\n\\n" + lines.join("\\n\\n") : "لا توجد التزامات.";
+      } else {
+        const data = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/actions/runs?per_page=8`) as any;
+        const runs = data.workflow_runs ?? [];
+        const lines = runs.map((item: any) => `#${item.run_number} ${item.name} — ${item.status}${item.conclusion ? " / " + item.conclusion : ""}\\nالفرع: ${item.head_branch}\\n${item.html_url}`);
+        output = lines.length ? "آخر عمليات GitHub Actions:\\n\\n" + lines.join("\\n\\n") : "لا توجد عمليات تشغيل.";
+      }
+      await sendGithubText(callbackChatId, output);
+    } catch {
+      await telegram("sendMessage", { chat_id: callbackChatId, text: "تعذر جلب بيانات GitHub. تحقق من صلاحيات القراءة فقط." });
+    }
+    return json({ ok: true });
+  }
+\n  const message = update?.message;
   const fromId = message?.from?.id;
   const chatId = message?.chat?.id;
   const text = typeof message?.text === "string" ? message.text.trim() : "";
@@ -77,11 +135,27 @@ Deno.serve(async (req: Request) => {
   if (text === "/start" || text === "/help") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "مرحباً بك في NASSER AI. أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
+      text: "مرحباً بك في NASSER AI. أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
     });
     return json({ ok: true });
   }
-  if (text === "/status") {
+
+  if (text === "/panel") {
+    await telegram("sendMessage", {
+      chat_id: chatId,
+      text: "لوحة تحكم NASSER AI — اختر قسماً للعرض (قراءة فقط):",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "المستودعات", callback_data: "panel:repos" }, { text: "طلبات السحب", callback_data: "panel:prs" }],
+          [{ text: "المشكلات", callback_data: "panel:issues" }, { text: "الفروع", callback_data: "panel:branches" }],
+          [{ text: "آخر الالتزامات", callback_data: "panel:commits" }, { text: "GitHub Actions", callback_data: "panel:runs" }],
+          [{ text: "المساعدة", callback_data: "panel:help" }],
+        ],
+      },
+    });
+    return json({ ok: true });
+  }
+\n  if (text === "/status") {
     await telegram("sendMessage", { chat_id: chatId, text: "البوت متصل بخدمة الذكاء الاصطناعي. تكاملات النشر والإدارة تُفعّل منفصلة بعد اختبار الصلاحيات." });
     return json({ ok: true });
   }
