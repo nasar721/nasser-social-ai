@@ -7,7 +7,7 @@ const GITHUB_OWNER = "nasar721";
 
 
 async function sendGithubText(chatId: number | string, value: string) {
-  const chunks = value.match(/[\\s\\S]{1,3900}/g) ?? ["لا توجد نتائج."];
+  const chunks = value.match(/[\s\S]{1,3900}/g) ?? ["لا توجد نتائج."];
   for (const chunk of chunks) await telegram("sendMessage", { chat_id: chatId, text: chunk });
 }
 
@@ -144,7 +144,7 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true });
   }
 
-  const commandParts = text.split(/\\s+/);
+  const commandParts = text.split(/\s+/);
   const command = (commandParts[0] ?? "").split("@")[0];
 
   if (["/issues", "/branches", "/commits", "/runs"].includes(command)) {
@@ -161,21 +161,21 @@ Deno.serve(async (req: Request) => {
       if (command === "/issues") {
         const items = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/issues?state=open&sort=updated&direction=desc&per_page=20`) as any[];
         const issues = items.filter((item) => !item.pull_request).slice(0, 10);
-        const lines = issues.map((item) => `#${item.number} ${item.title}\\n${item.html_url}`);
-        await sendGithubText(chatId, lines.length ? `المشكلات المفتوحة في ${GITHUB_OWNER}/${repo}:\\n\\n${lines.join("\\n\\n")}` : "لا توجد مشكلات مفتوحة.");
+        const lines = issues.map((item) => `#${item.number} ${item.title}\n${item.html_url}`);
+        await sendGithubText(chatId, lines.length ? `المشكلات المفتوحة في ${GITHUB_OWNER}/${repo}:\n\n${lines.join("\n\n")}` : "لا توجد مشكلات مفتوحة.");
       } else if (command === "/branches") {
         const items = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/branches?per_page=30`) as any[];
         const lines = items.map((item) => `• ${item.name}${item.protected ? " — محمي" : ""}`);
-        await sendGithubText(chatId, lines.length ? `فروع ${GITHUB_OWNER}/${repo}:\\n${lines.join("\\n")}` : "لم يتم العثور على فروع.");
+        await sendGithubText(chatId, lines.length ? `فروع ${GITHUB_OWNER}/${repo}:\n${lines.join("\n")}` : "لم يتم العثور على فروع.");
       } else if (command === "/commits") {
         const items = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/commits?per_page=10`) as any[];
-        const lines = items.map((item) => `• ${String(item.sha).slice(0, 7)} — ${String(item.commit?.message ?? "بدون رسالة").split("\\n")[0]}\\n${item.html_url}`);
-        await sendGithubText(chatId, lines.length ? `آخر الالتزامات في ${GITHUB_OWNER}/${repo}:\\n\\n${lines.join("\\n\\n")}` : "لا توجد التزامات.");
+        const lines = items.map((item) => `• ${String(item.sha).slice(0, 7)} — ${String(item.commit?.message ?? "بدون رسالة").split("\n")[0]}\n${item.html_url}`);
+        await sendGithubText(chatId, lines.length ? `آخر الالتزامات في ${GITHUB_OWNER}/${repo}:\n\n${lines.join("\n\n")}` : "لا توجد التزامات.");
       } else {
         const data = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/actions/runs?per_page=10`) as any;
         const runs = data.workflow_runs ?? [];
-        const lines = runs.map((item: any) => `#${item.run_number} ${item.name} — ${item.status}${item.conclusion ? " / " + item.conclusion : ""}\\nالفرع: ${item.head_branch}\\n${item.html_url}`);
-        await sendGithubText(chatId, lines.length ? `آخر عمليات GitHub Actions في ${GITHUB_OWNER}/${repo}:\\n\\n${lines.join("\\n\\n")}` : "لا توجد عمليات تشغيل مسجلة.");
+        const lines = runs.map((item: any) => `#${item.run_number} ${item.name} — ${item.status}${item.conclusion ? " / " + item.conclusion : ""}\nالفرع: ${item.head_branch}\n${item.html_url}`);
+        await sendGithubText(chatId, lines.length ? `آخر عمليات GitHub Actions في ${GITHUB_OWNER}/${repo}:\n\n${lines.join("\n\n")}` : "لا توجد عمليات تشغيل مسجلة.");
       }
     } catch {
       await telegram("sendMessage", { chat_id: chatId, text: "تعذر جلب البيانات. تحقق من اسم المستودع وصلاحيات القراءة المناسبة في GitHub token." });
@@ -190,14 +190,14 @@ Deno.serve(async (req: Request) => {
     }
     const number = commandParts[1] ?? "";
     const repo = githubCommandRepo(["/pr", commandParts[2] ?? "nasser-social-ai"]);
-    if (!/^\\d{1,9}$/.test(number) || !repo) {
+    if (!/^\d{1,9}$/.test(number) || !repo) {
       await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /pr رقم-طلب-السحب [اسم-المستودع] — مثال: /pr 96" });
       return json({ ok: true });
     }
     try {
       const p = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/pulls/${number}`) as any;
       const state = p.merged ? "مدمج" : p.state === "open" ? (p.draft ? "مسودة" : "مفتوح") : "مغلق";
-      const details = `طلب السحب #${p.number}: ${p.title}\\nالحالة: ${state}\\nمن: ${p.head?.ref ?? "غير معروف"}\\nإلى: ${p.base?.ref ?? "غير معروف"}\\nآخر تحديث: ${p.updated_at ?? "غير متاح"}\\nالتغييرات: +${p.additions ?? 0} / -${p.deletions ?? 0} في ${p.changed_files ?? 0} ملفات\\n${p.html_url}`;
+      const details = `طلب السحب #${p.number}: ${p.title}\nالحالة: ${state}\nمن: ${p.head?.ref ?? "غير معروف"}\nإلى: ${p.base?.ref ?? "غير معروف"}\nآخر تحديث: ${p.updated_at ?? "غير متاح"}\nالتغييرات: +${p.additions ?? 0} / -${p.deletions ?? 0} في ${p.changed_files ?? 0} ملفات\n${p.html_url}`;
       await sendGithubText(chatId, details);
     } catch {
       await telegram("sendMessage", { chat_id: chatId, text: "تعذر العثور على طلب السحب أو لا يملك الرمز صلاحية قراءته." });
@@ -212,7 +212,7 @@ Deno.serve(async (req: Request) => {
     }
     const number = commandParts[1] ?? "";
     const repo = githubCommandRepo(["/checks", commandParts[2] ?? "nasser-social-ai"]);
-    if (!/^\\d{1,9}$/.test(number) || !repo) {
+    if (!/^\d{1,9}$/.test(number) || !repo) {
       await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /checks رقم-طلب-السحب [اسم-المستودع] — مثال: /checks 96" });
       return json({ ok: true });
     }
@@ -221,7 +221,7 @@ Deno.serve(async (req: Request) => {
       const data = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/commits/${p.head.sha}/check-runs?per_page=20`) as any;
       const checks = data.check_runs ?? [];
       const lines = checks.map((item: any) => `• ${item.name}: ${item.status}${item.conclusion ? " / " + item.conclusion : ""}`);
-      await sendGithubText(chatId, lines.length ? `فحوصات طلب السحب #${number}:\\n${lines.join("\\n")}` : "لم تُسجّل فحوصات لهذا الالتزام حتى الآن.");
+      await sendGithubText(chatId, lines.length ? `فحوصات طلب السحب #${number}:\n${lines.join("\n")}` : "لم تُسجّل فحوصات لهذا الالتزام حتى الآن.");
     } catch {
       await telegram("sendMessage", { chat_id: chatId, text: "تعذر جلب الفحوصات. تأكد من صلاحية Actions: Read-only ومن وجود طلب السحب." });
     }
