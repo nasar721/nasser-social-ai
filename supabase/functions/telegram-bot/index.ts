@@ -133,6 +133,13 @@ async function verifyAndSaveTelegramChannel(username: string, addedBy: number) {
   const callerIsAdmin = ownerMember?.status === "creator" || ownerMember?.status === "administrator";
   if (!botIsAdmin) throw new Error("bot_missing_post_permission");
   if (!callerIsAdmin) throw new Error("caller_not_channel_admin");
+  const existing = await telegramDb(`telegram_managed_channels?select=chat_id,added_by_telegram_id&chat_id=eq.${chat.id}`) as any[];
+  if (existing.length) {
+    if (String(existing[0].added_by_telegram_id) !== String(addedBy)) {
+      throw new Error("channel_already_registered");
+    }
+    return { chat_id: chat.id, username: chat.username ?? username, title: chat.title ?? username };
+  }
   const row = {
     chat_id: chat.id,
     username: chat.username ?? username,
@@ -361,7 +368,7 @@ Deno.serve(async (req: Request) => {
 
   if (command === "/channels") {
     try {
-      const rows = await telegramDb("telegram_managed_channels?select=title,username,category,status,auto_publish_enabled,can_post_messages&order=title.asc") as any[];
+      const rows = await telegramDb(`telegram_managed_channels?select=title,username,category,status,auto_publish_enabled,can_post_messages&added_by_telegram_id=eq.${fromId}&order=title.asc`) as any[];
       const lines = rows.map((row, index) =>
         `${index + 1}. ${row.title} — ${row.username ? "@" + row.username : "قناة خاصة"}\\nالتصنيف: ${row.category} | الحالة: ${row.status === "active" ? "نشطة" : "متوقفة"} | النشر التلقائي: ${row.auto_publish_enabled ? "مفعّل" : "متوقف"}`);
       await sendGithubText(chatId, lines.length
@@ -389,6 +396,7 @@ Deno.serve(async (req: Request) => {
         const message = reason === "bot_missing_post_permission" ? "البوت ليس مشرفاً بصلاحية نشر الرسائل"
           : reason === "caller_not_channel_admin" ? "حسابك ليس مشرفاً في القناة"
           : reason === "not_a_channel" ? "المعرّف ليس قناة عامة"
+          : reason === "channel_already_registered" ? "القناة مرتبطة بحساب إداري آخر"
           : "تعذر الوصول أو التحقق من القناة";
         outcomes.push(`❌ @${username} — ${message}.`);
       }
@@ -406,7 +414,7 @@ Deno.serve(async (req: Request) => {
     }
     try {
       const status = command === "/pausechannel" ? "paused" : "active";
-      const rows = await telegramDb(`telegram_managed_channels?username=eq.${encodeURIComponent(usernames[0])}`, {
+      const rows = await telegramDb(`telegram_managed_channels?username=eq.${encodeURIComponent(usernames[0])}&added_by_telegram_id=eq.${fromId}`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({ status, updated_at: new Date().toISOString() }),
