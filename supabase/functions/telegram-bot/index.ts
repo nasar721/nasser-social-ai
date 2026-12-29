@@ -92,29 +92,29 @@ Deno.serve(async (req: Request) => {
       if (action === "panel:repos") {
         const items = await githubGet("/user/repos?visibility=all&sort=updated&per_page=10") as any[];
         const lines = items.map((item) => `• ${item.full_name}${item.private ? " (خاص)" : ""} — ${item.default_branch}`);
-        output = lines.length ? "أحدث مستودعات GitHub لديك:\\n" + lines.join("\\n") : "لا توجد مستودعات متاحة.";
+        output = lines.length ? "أحدث مستودعات GitHub لديك:\n" + lines.join("\n") : "لا توجد مستودعات متاحة.";
       } else if (action === "panel:prs") {
         const items = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/pulls?state=open&sort=updated&direction=desc&per_page=10`) as any[];
-        const lines = items.map((item) => `#${item.number} ${item.title} — ${item.draft ? "مسودة" : "مفتوح"}\\n${item.html_url}`);
-        output = lines.length ? "طلبات السحب المفتوحة:\\n\\n" + lines.join("\\n\\n") : "لا توجد طلبات سحب مفتوحة.";
+        const lines = items.map((item) => `#${item.number} ${item.title} — ${item.draft ? "مسودة" : "مفتوح"}\n${item.html_url}`);
+        output = lines.length ? "طلبات السحب المفتوحة:\n\n" + lines.join("\n\n") : "لا توجد طلبات سحب مفتوحة.";
       } else if (action === "panel:issues") {
         const items = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/issues?state=open&sort=updated&direction=desc&per_page=20`) as any[];
         const issues = items.filter((item) => !item.pull_request).slice(0, 10);
-        const lines = issues.map((item) => `#${item.number} ${item.title}\\n${item.html_url}`);
-        output = lines.length ? "المشكلات المفتوحة:\\n\\n" + lines.join("\\n\\n") : "لا توجد مشكلات مفتوحة.";
+        const lines = issues.map((item) => `#${item.number} ${item.title}\n${item.html_url}`);
+        output = lines.length ? "المشكلات المفتوحة:\n\n" + lines.join("\n\n") : "لا توجد مشكلات مفتوحة.";
       } else if (action === "panel:branches") {
         const items = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/branches?per_page=15`) as any[];
         const lines = items.map((item) => `• ${item.name}${item.protected ? " — محمي" : ""}`);
-        output = lines.length ? "فروع المستودع:\\n" + lines.join("\\n") : "لم يتم العثور على فروع.";
+        output = lines.length ? "فروع المستودع:\n" + lines.join("\n") : "لم يتم العثور على فروع.";
       } else if (action === "panel:commits") {
         const items = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/commits?per_page=8`) as any[];
-        const lines = items.map((item) => `• ${String(item.sha).slice(0, 7)} — ${String(item.commit?.message ?? "بدون رسالة").split("\\n")[0]}\\n${item.html_url}`);
-        output = lines.length ? "آخر الالتزامات:\\n\\n" + lines.join("\\n\\n") : "لا توجد التزامات.";
+        const lines = items.map((item) => `• ${String(item.sha).slice(0, 7)} — ${String(item.commit?.message ?? "بدون رسالة").split("\n")[0]}\n${item.html_url}`);
+        output = lines.length ? "آخر الالتزامات:\n\n" + lines.join("\n\n") : "لا توجد التزامات.";
       } else {
         const data = await githubGet(`/repos/${GITHUB_OWNER}/nasser-social-ai/actions/runs?per_page=8`) as any;
         const runs = data.workflow_runs ?? [];
-        const lines = runs.map((item: any) => `#${item.run_number} ${item.name} — ${item.status}${item.conclusion ? " / " + item.conclusion : ""}\\nالفرع: ${item.head_branch}\\n${item.html_url}`);
-        output = lines.length ? "آخر عمليات GitHub Actions:\\n\\n" + lines.join("\\n\\n") : "لا توجد عمليات تشغيل.";
+        const lines = runs.map((item: any) => `#${item.run_number} ${item.name} — ${item.status}${item.conclusion ? " / " + item.conclusion : ""}\nالفرع: ${item.head_branch}\n${item.html_url}`);
+        output = lines.length ? "آخر عمليات GitHub Actions:\n\n" + lines.join("\n\n") : "لا توجد عمليات تشغيل.";
       }
       await sendGithubText(callbackChatId, output);
     } catch {
@@ -122,7 +122,8 @@ Deno.serve(async (req: Request) => {
     }
     return json({ ok: true });
   }
-\n  const message = update?.message;
+
+  const message = update?.message;
   const fromId = message?.from?.id;
   const chatId = message?.chat?.id;
   const text = typeof message?.text === "string" ? message.text.trim() : "";
@@ -155,7 +156,8 @@ Deno.serve(async (req: Request) => {
     });
     return json({ ok: true });
   }
-\n  if (text === "/status") {
+
+  if (text === "/status") {
     await telegram("sendMessage", { chat_id: chatId, text: "البوت متصل بخدمة الذكاء الاصطناعي. تكاملات النشر والإدارة تُفعّل منفصلة بعد اختبار الصلاحيات." });
     return json({ ok: true });
   }
