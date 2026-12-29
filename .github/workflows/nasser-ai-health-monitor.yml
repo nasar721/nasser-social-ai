@@ -1,0 +1,69 @@
+name: NASSER AI service health monitor
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nasser-ai-service-health
+  cancel-in-progress: true
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check public application and Supabase Auth health
+        id: health
+        env:
+          APP_URL: https://nasser-social-ai.vercel.app
+          AUTH_HEALTH_URL: https://jokwkhgwqgscflyubfoc.supabase.co/auth/v1/health
+        shell: bash
+        run: |
+          set -uo pipefail
+          failed=0
+
+          check_url() {
+            local label="$1"
+            local url="$2"
+            if curl --fail --silent --show-error --location \
+              --connect-timeout 10 --max-time 20 --retry 2 --retry-delay 3 \
+              "$url" >/dev/null; then
+              echo "PASS: $label"
+            else
+              echo "FAIL: $label ($url)"
+              failed=1
+            fi
+          }
+
+          check_url "NASSER Social AI web application" "$APP_URL"
+          check_url "Supabase Auth health endpoint" "$AUTH_HEALTH_URL"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          if [[ "$failed" == "1" ]]; then
+            echo "::error::One or more NASSER AI public health checks failed."
+            exit 1
+          fi
+
+      - name: Notify Telegram about an outage
+        if: failure() && steps.health.outcome == 'failure'
+        env:
+          BOT_TOKEN: ${{ secrets.NASSER_TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.NASSER_TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$BOT_TOKEN" || -z "$CHAT_ID" ]]; then
+            echo "::warning::Telegram secrets are missing; health failure is recorded in Actions only."
+            exit 0
+          fi
+          message="تنبيه مراقبة NASSER AI: فشل فحص خدمة أو أكثر. راجع سجل الفحص قبل اتخاذ أي إجراء. التفاصيل: $RUN_URL"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --data-urlencode "chat_id=$CHAT_ID" \
+            --data-urlencode "text=$message" \
+            "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" >/dev/null
