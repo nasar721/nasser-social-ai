@@ -1,0 +1,58 @@
+name: Verify application
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Type-check and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+          cache: true
+
+      - name: Type-check Telegram bot Edge Function
+        run: deno check supabase/functions/telegram-bot/index.ts
+
+      - name: Type-check scheduled publishing Edge Function
+        run: deno check supabase/functions/social-scheduler/index.ts
+
+      - name: Type-check authenticated reporting Edge Function
+        run: deno check supabase/functions/social-reports/index.ts
+
+      - name: Type-check authenticated RSS Edge Function
+        run: deno check --node-modules-dir=auto supabase/functions/rss-feed/index.ts
+
+      - name: Type-check read-only Blogger feed Edge Function
+        run: deno check supabase/functions/blogger-feed/index.ts
+
+      - name: Verify TypeScript and Vite production build
+        run: npm run build
