@@ -87,7 +87,7 @@ Deno.serve(async (req: Request) => {
   }
   if (text === "/gh" || text === "/github") {
     const reply = GITHUB_TOKEN
-      ? "تكامل GitHub جاهز للقراءة فقط. الأوامر: /repos لعرض مستودعاتك، /prs [اسم المستودع] لعرض طلبات السحب المفتوحة، /repo اسم-المستودع لعرض معلوماته."
+      ? "تكامل GitHub جاهز للقراءة فقط. الأوامر: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. قد تتطلب المشكلات Issues: Read-only والفحوصات Checks: Read-only."
       : "تكامل GitHub لم يُفعّل بعد. أضف السر الخادمي GITHUB_READONLY_TOKEN في Supabase بعد إنشاء GitHub token بصلاحيات قراءة فقط.";
     await telegram("sendMessage", { chat_id: chatId, text: reply });
     return json({ ok: true });
