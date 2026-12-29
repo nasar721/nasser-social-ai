@@ -1,0 +1,43 @@
+name: NASSER AI daily GitHub report
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  daily-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send daily repository summary to Telegram
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOT_TOKEN: ${{ secrets.NASSER_TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.NASSER_TELEGRAM_CHAT_ID }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$BOT_TOKEN" || -z "$CHAT_ID" ]]; then
+            echo "::warning::Telegram report secrets are not configured; no message was sent."
+            exit 0
+          fi
+
+          RUNS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=main&per_page=5" --jq '[.workflow_runs[] | "• #\(.run_number) \(.name): \(.status) / \(.conclusion // "قيد التنفيذ")"] | join("\n")')"
+          PRS="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=5" --jq '[.[] | "• #\(.number) \(.title)"] | join("\n")')"
+          [[ -n "$RUNS" ]] || RUNS="لا توجد عمليات بناء حديثة."
+          [[ -n "$PRS" ]] || PRS="لا توجد طلبات سحب مفتوحة."
+
+          MESSAGE="$(printf 'تقرير NASSER AI اليومي\nالمستودع: %s\n\nآخر عمليات البناء على main:\n%s\n\nطلبات السحب المفتوحة:\n%s' "$GITHUB_REPOSITORY" "$RUNS" "$PRS")"
+          PAYLOAD="$(jq -n --arg chat_id "$CHAT_ID" --arg text "$MESSAGE" '{chat_id:$chat_id,text:$text,disable_web_page_preview:true}')"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Content-Type: application/json" \
+            --data "$PAYLOAD" \
+            "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" >/dev/null
