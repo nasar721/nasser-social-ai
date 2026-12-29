@@ -5,7 +5,17 @@ const MODEL = Deno.env.get("OPENAI_MODEL") ?? "gpt-4.1-mini";
 const GITHUB_TOKEN = Deno.env.get("GITHUB_READONLY_TOKEN") ?? "";
 const GITHUB_OWNER = "nasar721";
 
-async function githubGet(path: string) {
+
+async function sendGithubText(chatId: number | string, value: string) {
+  const chunks = value.match(/[\\s\\S]{1,3900}/g) ?? ["لا توجد نتائج."];
+  for (const chunk of chunks) await telegram("sendMessage", { chat_id: chatId, text: chunk });
+}
+
+function githubCommandRepo(parts: string[]) {
+  const value = (parts[1] ?? "nasser-social-ai").trim();
+  return validRepoName(value) ? value : null;
+}
+\nasync function githubGet(path: string) {
   if (!GITHUB_TOKEN) return null;
   const response = await fetch(`https://api.github.com${path}`, {
     headers: {
@@ -67,7 +77,7 @@ Deno.serve(async (req: Request) => {
   if (text === "/start" || text === "/help") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "مرحباً بك في NASSER AI. أرسل سؤالك أو اطلب كتابة محتوى أو تلخيصه أو التخطيط لمهمة. لا ينفذ البوت أي نشر خارجي دون موافقة صريحة.",
+      text: "مرحباً بك في NASSER AI. أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
     });
     return json({ ok: true });
   }
@@ -133,6 +143,91 @@ Deno.serve(async (req: Request) => {
     }
     return json({ ok: true });
   }
+
+  const commandParts = text.split(/\\s+/);
+  const command = (commandParts[0] ?? "").split("@")[0];
+
+  if (["/issues", "/branches", "/commits", "/runs"].includes(command)) {
+    if (!GITHUB_TOKEN) {
+      await telegram("sendMessage", { chat_id: chatId, text: "تكامل GitHub غير مفعّل بعد. راجع /gh." });
+      return json({ ok: true });
+    }
+    const repo = githubCommandRepo(commandParts);
+    if (!repo) {
+      await telegram("sendMessage", { chat_id: chatId, text: "اسم المستودع غير صالح. مثال: /issues nasser-social-ai" });
+      return json({ ok: true });
+    }
+    try {
+      if (command === "/issues") {
+        const items = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/issues?state=open&sort=updated&direction=desc&per_page=20`) as any[];
+        const issues = items.filter((item) => !item.pull_request).slice(0, 10);
+        const lines = issues.map((item) => `#${item.number} ${item.title}\\n${item.html_url}`);
+        await sendGithubText(chatId, lines.length ? `المشكلات المفتوحة في ${GITHUB_OWNER}/${repo}:\\n\\n${lines.join("\\n\\n")}` : "لا توجد مشكلات مفتوحة.");
+      } else if (command === "/branches") {
+        const items = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/branches?per_page=30`) as any[];
+        const lines = items.map((item) => `• ${item.name}${item.protected ? " — محمي" : ""}`);
+        await sendGithubText(chatId, lines.length ? `فروع ${GITHUB_OWNER}/${repo}:\\n${lines.join("\\n")}` : "لم يتم العثور على فروع.");
+      } else if (command === "/commits") {
+        const items = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/commits?per_page=10`) as any[];
+        const lines = items.map((item) => `• ${String(item.sha).slice(0, 7)} — ${String(item.commit?.message ?? "بدون رسالة").split("\\n")[0]}\\n${item.html_url}`);
+        await sendGithubText(chatId, lines.length ? `آخر الالتزامات في ${GITHUB_OWNER}/${repo}:\\n\\n${lines.join("\\n\\n")}` : "لا توجد التزامات.");
+      } else {
+        const data = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/actions/runs?per_page=10`) as any;
+        const runs = data.workflow_runs ?? [];
+        const lines = runs.map((item: any) => `#${item.run_number} ${item.name} — ${item.status}${item.conclusion ? " / " + item.conclusion : ""}\\nالفرع: ${item.head_branch}\\n${item.html_url}`);
+        await sendGithubText(chatId, lines.length ? `آخر عمليات GitHub Actions في ${GITHUB_OWNER}/${repo}:\\n\\n${lines.join("\\n\\n")}` : "لا توجد عمليات تشغيل مسجلة.");
+      }
+    } catch {
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر جلب البيانات. تحقق من اسم المستودع وصلاحيات القراءة المناسبة في GitHub token." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/pr") {
+    if (!GITHUB_TOKEN) {
+      await telegram("sendMessage", { chat_id: chatId, text: "تكامل GitHub غير مفعّل بعد. راجع /gh." });
+      return json({ ok: true });
+    }
+    const number = commandParts[1] ?? "";
+    const repo = githubCommandRepo(["/pr", commandParts[2] ?? "nasser-social-ai"]);
+    if (!/^\\d{1,9}$/.test(number) || !repo) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /pr رقم-طلب-السحب [اسم-المستودع] — مثال: /pr 96" });
+      return json({ ok: true });
+    }
+    try {
+      const p = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/pulls/${number}`) as any;
+      const state = p.merged ? "مدمج" : p.state === "open" ? (p.draft ? "مسودة" : "مفتوح") : "مغلق";
+      const details = `طلب السحب #${p.number}: ${p.title}\\nالحالة: ${state}\\nمن: ${p.head?.ref ?? "غير معروف"}\\nإلى: ${p.base?.ref ?? "غير معروف"}\\nآخر تحديث: ${p.updated_at ?? "غير متاح"}\\nالتغييرات: +${p.additions ?? 0} / -${p.deletions ?? 0} في ${p.changed_files ?? 0} ملفات\\n${p.html_url}`;
+      await sendGithubText(chatId, details);
+    } catch {
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر العثور على طلب السحب أو لا يملك الرمز صلاحية قراءته." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/checks") {
+    if (!GITHUB_TOKEN) {
+      await telegram("sendMessage", { chat_id: chatId, text: "تكامل GitHub غير مفعّل بعد. راجع /gh." });
+      return json({ ok: true });
+    }
+    const number = commandParts[1] ?? "";
+    const repo = githubCommandRepo(["/checks", commandParts[2] ?? "nasser-social-ai"]);
+    if (!/^\\d{1,9}$/.test(number) || !repo) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /checks رقم-طلب-السحب [اسم-المستودع] — مثال: /checks 96" });
+      return json({ ok: true });
+    }
+    try {
+      const p = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/pulls/${number}`) as any;
+      const data = await githubGet(`/repos/${GITHUB_OWNER}/${encodeURIComponent(repo)}/commits/${p.head.sha}/check-runs?per_page=20`) as any;
+      const checks = data.check_runs ?? [];
+      const lines = checks.map((item: any) => `• ${item.name}: ${item.status}${item.conclusion ? " / " + item.conclusion : ""}`);
+      await sendGithubText(chatId, lines.length ? `فحوصات طلب السحب #${number}:\\n${lines.join("\\n")}` : "لم تُسجّل فحوصات لهذا الالتزام حتى الآن.");
+    } catch {
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر جلب الفحوصات. تأكد من صلاحية Actions: Read-only ومن وجود طلب السحب." });
+    }
+    return json({ ok: true });
+  }
+
   if (text.length > 6000) {
     await telegram("sendMessage", { chat_id: chatId, text: "الرسالة طويلة جدًا. أرسل نصًا أقصر من 6000 حرف." });
     return json({ ok: true });
