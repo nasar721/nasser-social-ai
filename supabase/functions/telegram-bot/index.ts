@@ -26,27 +26,77 @@ async function sendAmbiguousPosts(chatId: number | string, ownerId: number) {
   const channels = await telegramDb(
     "telegram_managed_channels?select=id,title,username&added_by_telegram_id=eq." + ownerId,
   ) as any[];
-  const ids = channels.map((item: any) => item.id);
-  if (!ids.length) {
-    await telegram("sendMessage", { chat_id: chatId, text: "لا توجد قنوات مسجلة ضمن حسابك." });
+  const channelIds = channels
+    .map((item: any) => String(item.id))
+    .filter((id: string) => /^[0-9a-f-]{36}$/i.test(id));
+  if (!channelIds.length) {
+    await sendGithubText(chatId, "لا توجد قنوات مسجلة ضمن حسابك.", backToPanelMarkup);
     return;
   }
+
   const posts = await telegramDb(
-    "telegram_channel_posts?select=id,channel_id,error_code,scheduled_at,last_attempt_at,updated_at&channel_id=in.(" +
-    ids.join(",") + ")&status=eq.ambiguous&order=updated_at.desc&limit=20",
+    "telegram_channel_posts?select=id,channel_id,content,error_code,scheduled_at,last_attempt_at,attempt_count,telegram_message_id,created_at,updated_at" +
+    "&channel_id=in.(" + channelIds.join(",") + ")&status=eq.ambiguous&order=updated_at.desc&limit=20",
   ) as any[];
-  const channelMap = new Map(channels.map((item: any) => [item.id, item]));
-  const lines = posts.map((post: any) => {
-    const channel = channelMap.get(post.channel_id) as any;
-    return "• " + (channel?.title ?? "قناة") + (channel?.username ? " (@" + channel.username + ")" : "") +
-      "\nمعرّف المنشور: " + post.id +
-      "\nسبب الالتباس: " + String(post.error_code ?? "غير محدد") +
-      "\nآخر تحديث: " + String(post.updated_at ?? "غير متاح");
+  if (!posts.length) {
+    await sendGithubText(
+      chatId,
+      "✅ لا توجد منشورات بحالة غير مؤكدة حالياً.\n\nالحالات غير المؤكدة لا يعاد إرسالها تلقائياً لمنع تكرار المنشورات.",
+      backToPanelMarkup,
+    );
+    return;
+  }
+
+  const channelMap = new Map(channels.map((item: any) => [String(item.id), item]));
+  const postIds = posts
+    .map((post: any) => String(post.id))
+    .filter((id: string) => /^[0-9a-f-]{36}$/i.test(id));
+  const logs = postIds.length
+    ? await telegramDb(
+      "telegram_channel_publish_logs?select=post_id,outcome,telegram_message_id,error_code,created_at" +
+      "&post_id=in.(" + postIds.join(",") + ")&order=created_at.desc&limit=100",
+    ) as any[]
+    : [];
+  const logsByPost = new Map<string, any[]>();
+  for (const log of logs) {
+    const key = String(log.post_id);
+    const entries = logsByPost.get(key) ?? [];
+    entries.push(log);
+    logsByPost.set(key, entries);
+  }
+
+  const lines = posts.map((post: any, index: number) => {
+    const channel = channelMap.get(String(post.channel_id)) as any;
+    const username = channel?.username ? "@" + channel.username : "قناة خاصة";
+    const history = (logsByPost.get(String(post.id)) ?? []).slice(0, 4).map((log: any) =>
+      "  • " + String(log.outcome ?? "غير معروف") +
+      (log.telegram_message_id ? " | message_id: " + log.telegram_message_id : "") +
+      (log.error_code ? " | " + String(log.error_code) : "") +
+      " | " + String(log.created_at ?? ""),
+    );
+    return [
+      (index + 1) + ". " + String(channel?.title ?? "قناة غير معروفة") + " — " + username,
+      "معرّف المنشور: " + String(post.id),
+      "المحاولات: " + String(post.attempt_count ?? 0) +
+        " | آخر محاولة: " + String(post.last_attempt_at ?? "غير متاح"),
+      "موعد الجدولة الأصلي: " + String(post.scheduled_at ?? "غير متاح"),
+      "رمز الحالة: " + String(post.error_code ?? "غير محدد"),
+      "النص: " + String(post.content ?? "").slice(0, 240),
+      "سجل المحاولات:\n" + (history.length ? history.join("\n") : "  • لا يوجد سجل تفصيلي"),
+      post.telegram_message_id
+        ? "تنبيه: يوجد معرّف رسالة محفوظ (" + String(post.telegram_message_id) + ")؛ تحقّق منه داخل القناة."
+        : "لم يُحفظ معرّف رسالة Telegram؛ هذا لا يثبت أن الإرسال فشل.",
+      channel?.username ? "القناة: https://t.me/" + channel.username : "",
+    ].filter(Boolean).join("\n");
   });
-  await sendGithubText(chatId, lines.length
-    ? "المنشورات التي تحتاج مراجعة يدوية (" + posts.length + "):\n\n" + lines.join("\n\n") +
-      "\n\nمهم: لم تتم إعادة نشر هذه المنشورات تلقائياً لتجنب التكرار."
-    : "لا توجد منشورات ملتبسة تحتاج مراجعة حالياً.");
+
+  await sendGithubText(
+    chatId,
+    "⚠️ منشورات تحتاج إلى تحقق يدوي (" + posts.length + "):\n\n" +
+      lines.join("\n\n────────────\n\n") +
+      "\n\nافتح القناة وتحقق من وجود المنشور بنفسك. هذه الشاشة للقراءة فقط؛ لا تغيّر الحالات ولا تعيد الإرسال.",
+    backToPanelMarkup,
+  );
 }
 
 function mainPanelMarkup() {
@@ -437,7 +487,7 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true });
     }
     if (action === "panel:help") {
-      await sendGithubText(callbackChatId, "مساعدة NASSER AI\n\n/panel — لوحة التحكم\n/channels — القنوات\n/drafts — المسودات\n/postlogs — سجل النشر\n/makepost @channel موضوع — إنشاء مسودة\n/approve UUID — اعتماد مسودة\n/reject UUID — رفض مسودة\n/autopublish @channel on|off — التحكم بالنشر\n\nأقسام GitHub متاحة من زر GitHub بوضع القراءة فقط.", backToPanelMarkup);
+      await sendGithubText(callbackChatId, "مساعدة NASSER AI\n\n/panel — لوحة التحكم\n/channels — القنوات\n/drafts — المسودات\n/postlogs — سجل النشر\n/ambiguous — مراجعة المنشورات غير المؤكدة (قراءة فقط)\n/makepost @channel موضوع — إنشاء مسودة\n/approve UUID — اعتماد مسودة\n/reject UUID — رفض مسودة\n/autopublish @channel on|off — التحكم بالنشر\n\nأقسام GitHub متاحة من زر GitHub بوضع القراءة فقط.", backToPanelMarkup);
       return json({ ok: true });
     }
     if (!GITHUB_TOKEN) {
@@ -809,6 +859,16 @@ Deno.serve(async (req: Request) => {
     } catch (error) {
       console.error("Telegram post cancellation failed", error);
       await telegram("sendMessage", { chat_id: chatId, text: "تعذر إلغاء المنشور." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/ambiguous") {
+    try {
+      await sendAmbiguousPosts(chatId, Number(fromId));
+    } catch (error) {
+      console.error("Telegram ambiguous-post command failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر تحميل المنشورات التي تحتاج مراجعة. لم يتم تغيير أي حالة." });
     }
     return json({ ok: true });
   }
