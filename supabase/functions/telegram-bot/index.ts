@@ -179,13 +179,13 @@ async function sendAmbiguousPosts(chatId: number | string, ownerId: number) {
   const lines = posts.map((post: any) => {
     const channel = channelMap.get(post.channel_id) as any;
     return "• " + (channel?.title ?? "قناة") + (channel?.username ? " (@" + channel.username + ")" : "") +
-      "\\nمعرّف المنشور: " + post.id +
-      "\\nسبب الالتباس: " + String(post.error_code ?? "غير محدد") +
-      "\\nآخر تحديث: " + String(post.updated_at ?? "غير متاح");
+      "\nمعرّف المنشور: " + post.id +
+      "\nسبب الالتباس: " + String(post.error_code ?? "غير محدد") +
+      "\nآخر تحديث: " + String(post.updated_at ?? "غير متاح");
   });
   await sendGithubText(chatId, lines.length
-    ? "المنشورات التي تحتاج مراجعة يدوية (" + posts.length + "):\\n\\n" + lines.join("\\n\\n") +
-      "\\n\\nمهم: لم تتم إعادة نشر هذه المنشورات تلقائياً لتجنب التكرار."
+    ? "المنشورات التي تحتاج مراجعة يدوية (" + posts.length + "):\n\n" + lines.join("\n\n") +
+      "\n\nمهم: لم تتم إعادة نشر هذه المنشورات تلقائياً لتجنب التكرار."
     : "لا توجد منشورات ملتبسة تحتاج مراجعة حالياً.");
 }
 
