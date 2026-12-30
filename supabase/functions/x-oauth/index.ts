@@ -340,7 +340,7 @@ async function handleRequest(req: Request) {
       p_secret: cronSecret,
     });
     if (secretError || validSecret !== true) return json({ error: "unauthorized" }, 401);
-    return await runScheduledAutomation();
+    return json({ success: true, manual_only: true, published: 0, skipped: true });
   }
 
   const user = await requireUser(req);

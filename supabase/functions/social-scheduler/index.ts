@@ -119,6 +119,7 @@ async function getXCredential(accountId: string, userId: string) {
 }
 
 async function publishQueued(row: any) {
+  if (row.provider === "x") throw new Error("x_scheduled_publishing_disabled_manual_only");
   const { data: account, error: accountError } = await admin.from("social_accounts")
     .select("id,provider,external_account_id,connection_status,account_kind")
     .eq("id", row.social_account_id).eq("user_id", row.user_id).maybeSingle();
@@ -312,6 +313,9 @@ Deno.serve(async (req: Request) => {
     if (accountError || !account || account.connection_status !== "connected" ||
       !["x", "mastodon", "meta"].includes(account.provider)) {
       return json(req, { error: "connected_account_required" }, 403);
+    }
+    if (account.provider === "x") {
+      return json(req, { error: "x_scheduled_publishing_disabled_manual_only", message: "النشر على X متاح يدويًا فقط." }, 403);
     }
     if (account.provider === "meta" && account.account_kind !== "page") {
       return json(req, { error: "meta_page_required" }, 400);
