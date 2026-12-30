@@ -315,7 +315,7 @@ Deno.serve(async (req: Request) => {
     }
     await telegram("answerCallbackQuery", { callback_query_id: callback.id });
     if (action === "panel:home") {
-      await editPanelMessage(callback, "لوحة تحكم NASSER AI\\nاختر الخدمة التي تريدها:", mainPanelMarkup());
+      await editPanelMessage(callback, "لوحة تحكم NASSER AI\nاختر الخدمة التي تريدها:", mainPanelMarkup());
       return json({ ok: true });
     }
     if (action === "panel:github") {
@@ -327,10 +327,10 @@ Deno.serve(async (req: Request) => {
         const rows = await telegramDb("telegram_managed_channels?select=title,username,category,status,auto_publish_enabled,can_post_messages&added_by_telegram_id=eq." + callbackUserId + "&order=title.asc") as any[];
         const lines = rows.slice(0, 12).map((row: any, index: number) =>
           (index + 1) + ". " + row.title + " — " + (row.username ? "@" + row.username : "قناة خاصة") +
-          "\\nالتصنيف: " + (row.category ?? "غير مصنف") +
+          "\nالتصنيف: " + (row.category ?? "غير مصنف") +
           " | الحالة: " + (row.status === "active" ? "نشطة" : "متوقفة") +
           " | النشر التلقائي: " + (row.auto_publish_enabled ? "مفعّل" : "متوقف"));
-        const output = lines.length ? "القنوات المرتبطة (" + rows.length + "):\\n\\n" + lines.join("\\n\\n") :
+        const output = lines.length ? "القنوات المرتبطة (" + rows.length + "):\n\n" + lines.join("\n\n") :
           "لا توجد قنوات مرتبطة بعد. استخدم /addchannels @channel1 @channel2.";
         await sendGithubText(callbackChatId, output, backToPanelMarkup);
       } catch {
@@ -351,11 +351,11 @@ Deno.serve(async (req: Request) => {
         const lines = rows.map((row: any) => {
           const channel = channelMap.get(row.channel_id) as any;
           return "• " + row.id + " — " + (channel?.title ?? "قناة") + " (@" + (channel?.username ?? "غير معروف") + ")" +
-            "\\nالحالة: " + (row.status === "draft" ? "مسودة للمراجعة" : "معتمدة بانتظار الجدولة") +
-            "\\n" + String(row.content ?? "").slice(0, 150);
+            "\nالحالة: " + (row.status === "draft" ? "مسودة للمراجعة" : "معتمدة بانتظار الجدولة") +
+            "\n" + String(row.content ?? "").slice(0, 150);
         });
-        await sendGithubText(callbackChatId, "آخر المسودات والمنشورات المعتمدة:\\n\\n" + lines.join("\\n\\n") +
-          "\\n\\nللاعتماد أو الرفض استخدم /approve UUID أو /reject UUID.", backToPanelMarkup);
+        await sendGithubText(callbackChatId, "آخر المسودات والمنشورات المعتمدة:\n\n" + lines.join("\n\n") +
+          "\n\nللاعتماد أو الرفض استخدم /approve UUID أو /reject UUID.", backToPanelMarkup);
       } catch {
         await sendGithubText(callbackChatId, "تعذر تحميل المسودات.", backToPanelMarkup);
       }
@@ -374,16 +374,16 @@ Deno.serve(async (req: Request) => {
         const lines = logs.map((item: any) => {
           const channel = channelMap.get(item.channel_id) as any;
           return "• " + (channel?.title ?? "قناة") + " — " + item.outcome +
-            (item.error_code ? "\\nالسبب: " + item.error_code : "") + "\\n" + item.created_at;
+            (item.error_code ? "\nالسبب: " + item.error_code : "") + "\n" + item.created_at;
         });
-        await sendGithubText(callbackChatId, lines.length ? "آخر محاولات النشر:\\n\\n" + lines.join("\\n\\n") : "لا توجد محاولات نشر مسجلة.", backToPanelMarkup);
+        await sendGithubText(callbackChatId, lines.length ? "آخر محاولات النشر:\n\n" + lines.join("\n\n") : "لا توجد محاولات نشر مسجلة.", backToPanelMarkup);
       } catch {
         await sendGithubText(callbackChatId, "تعذر تحميل سجل النشر.", backToPanelMarkup);
       }
       return json({ ok: true });
     }
     if (action === "panel:compose") {
-      await sendGithubText(callbackChatId, "لإنشاء منشور ذكي لقناة أرسل الأمر بهذا الشكل:\\n/makepost @channel موضوع المنشور\\n\\nلحفظ نص جاهز يدوياً:\\n/draft @channel نص المنشور\\n\\nسيُحفظ المحتوى كمسودة ولن يُنشر دون اعتمادك.", backToPanelMarkup);
+      await sendGithubText(callbackChatId, "لإنشاء منشور ذكي لقناة أرسل الأمر بهذا الشكل:\n/makepost @channel موضوع المنشور\n\nلحفظ نص جاهز يدوياً:\n/draft @channel نص المنشور\n\nسيُحفظ المحتوى كمسودة ولن يُنشر دون اعتمادك.", backToPanelMarkup);
       return json({ ok: true });
     }
     if (action === "panel:status") {
@@ -395,16 +395,16 @@ Deno.serve(async (req: Request) => {
         "AI provider: " + (AI_PROVIDER === "gemini" ? (GEMINI_API_KEY ? "Gemini مهيأ" : "Gemini يحتاج مفتاحاً") :
           AI_PROVIDER === "openai" ? (OPENAI_API_KEY ? "OpenAI مهيأ" : "OpenAI يحتاج مفتاحاً") : "مزود غير معروف"),
       ];
-      await sendGithubText(callbackChatId, "حالة إعدادات NASSER AI\\n\\n" + configured.join("\\n") +
-        "\\n\\nهذه قراءة لإعدادات البيئة فقط وليست اختبار اتصال حي لكل خدمة.", backToPanelMarkup);
+      await sendGithubText(callbackChatId, "حالة إعدادات NASSER AI\n\n" + configured.join("\n") +
+        "\n\nهذه قراءة لإعدادات البيئة فقط وليست اختبار اتصال حي لكل خدمة.", backToPanelMarkup);
       return json({ ok: true });
     }
     if (action === "panel:help") {
-      await sendGithubText(callbackChatId, "مساعدة NASSER AI\\n\\n/panel — لوحة التحكم\\n/channels — القنوات\\n/drafts — المسودات\\n/postlogs — سجل النشر\\n/makepost @channel موضوع — إنشاء مسودة\\n/approve UUID — اعتماد مسودة\\n/reject UUID — رفض مسودة\\n/autopublish @channel on|off — التحكم بالنشر\\n\\nأقسام GitHub متاحة من زر GitHub بوضع القراءة فقط.", backToPanelMarkup);
+      await sendGithubText(callbackChatId, "مساعدة NASSER AI\n\n/panel — لوحة التحكم\n/channels — القنوات\n/drafts — المسودات\n/postlogs — سجل النشر\n/makepost @channel موضوع — إنشاء مسودة\n/approve UUID — اعتماد مسودة\n/reject UUID — رفض مسودة\n/autopublish @channel on|off — التحكم بالنشر\n\nأقسام GitHub متاحة من زر GitHub بوضع القراءة فقط.", backToPanelMarkup);
       return json({ ok: true });
     }
     if (!GITHUB_TOKEN) {
-      await telegram("sendMessage", { chat_id: callbackChatId, text: "تكامل GitHub غير مفعّل. راجع إعدادات الخادم." });
+      await telegram("sendMessage", { chat_id: callbackChatId, text: "تكامل GitHub غير مفعّل. راجع إعدادات الخادم.", reply_markup: backToPanelMarkup });
       return json({ ok: true });
     }
     try {
@@ -465,7 +465,7 @@ Deno.serve(async (req: Request) => {
   if (text === "/panel") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "لوحة تحكم NASSER AI\\nاختر الخدمة التي تريدها:",
+      text: "لوحة تحكم NASSER AI\nاختر الخدمة التي تريدها:",
       reply_markup: mainPanelMarkup(),
     });
     return json({ ok: true });
