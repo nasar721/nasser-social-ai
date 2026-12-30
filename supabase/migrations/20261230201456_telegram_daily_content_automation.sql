@@ -17,7 +17,6 @@ grant all on public.telegram_content_generation_runs to service_role;
 create index if not exists telegram_content_generation_runs_date_idx
   on public.telegram_content_generation_runs(local_date desc, status);
 
--- Daily generation at 06:05 Yemen time (UTC+3), leaving time before the first 09:00 post.
 select cron.schedule(
   'telegram-content-generator-daily',
   '5 3 * * *',

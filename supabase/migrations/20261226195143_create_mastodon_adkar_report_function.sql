@@ -1,6 +1,3 @@
--- User-scoped report data for the existing private Mastodon Adkar automation.
--- This migration only exposes read-only aggregate/report data to service_role.
--- It does not modify automation settings or publish/retry any social post.
 
 create or replace function public.get_mastodon_adkar_report(p_user_id uuid)
 returns jsonb
@@ -12,8 +9,10 @@ as $function$
   with account as (
     select s.enabled, s.timezone, s.interval_minutes
     from private.adkar_settings as s
-    join public.social_accounts as a on a.id = s.social_account_id
-    where s.id = 1 and a.user_id = p_user_id
+    join public.social_accounts as a
+      on a.id = s.social_account_id
+    where s.id = 1
+      and a.user_id = p_user_id
     limit 1
   ),
   logs as (
@@ -45,7 +44,10 @@ as $function$
       '[]'::jsonb
     ) as value
     from (
-      select * from logs order by created_at desc limit 10
+      select *
+      from logs
+      order by created_at desc
+      limit 10
     ) as latest
   )
   select pg_catalog.jsonb_build_object(

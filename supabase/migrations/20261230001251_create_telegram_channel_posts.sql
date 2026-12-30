@@ -18,11 +18,9 @@ create table if not exists public.telegram_channel_posts (
     or status in ('draft','approved','rejected','cancelled')
   )
 );
-
 alter table public.telegram_channel_posts enable row level security;
 revoke all on public.telegram_channel_posts from anon, authenticated;
 grant all on public.telegram_channel_posts to service_role;
-
 create index if not exists telegram_channel_posts_queue_idx
   on public.telegram_channel_posts(status, scheduled_at, created_at);
 create index if not exists telegram_channel_posts_channel_idx

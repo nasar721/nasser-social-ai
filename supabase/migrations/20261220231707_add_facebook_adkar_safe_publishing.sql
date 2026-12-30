@@ -38,7 +38,6 @@ create index if not exists facebook_adkar_previews_user_idx
 create index if not exists facebook_adkar_publish_log_user_idx
   on public.facebook_adkar_publish_log(user_id, created_at desc);
 
--- Read from the existing private source without exposing that schema to clients.
 create or replace function public.facebook_adkar_pick(p_account_ids uuid[])
 returns table(category text, content text, content_hash text)
 language sql

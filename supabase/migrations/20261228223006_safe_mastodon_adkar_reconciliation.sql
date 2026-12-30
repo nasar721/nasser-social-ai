@@ -40,8 +40,6 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'disabled');
   end if;
 
-  -- Resolve every request for which a provider response has arrived.
-  -- An ambiguous request is never resent; a late response can still resolve it.
   update private.adkar_publish_log l
   set status = case
         when r.status_code between 200 and 299
@@ -66,7 +64,6 @@ begin
   where l.request_id = r.id
     and l.status in ('queued','ambiguous');
 
-  -- A request with no response after 30 minutes becomes ambiguous, not failed.
   update private.adkar_publish_log l
   set status = 'ambiguous'
   where l.status = 'queued'
@@ -102,7 +99,6 @@ begin
   where instance_url = v_account.instance_url
   for update;
 
-  -- Consume a previously queued, unauthenticated /api/v2/instance lookup.
   if v_limit.request_id is not null then
     select r.status_code, r.content, r.timed_out, r.error_msg
     into v_response
@@ -130,7 +126,6 @@ begin
           updated_at = now()
       where instance_url = v_account.instance_url;
     elsif coalesce(v_limit.requested_at, '-infinity'::timestamptz) < now() - interval '30 minutes' then
-      -- The metadata lookup itself stalled; keep the conservative cached value.
       update private.mastodon_instance_limits
       set request_id = null,
           requested_at = now() - interval '25 hours'
@@ -142,7 +137,6 @@ begin
   from private.mastodon_instance_limits
   where instance_url = v_account.instance_url;
 
-  -- Refresh the public instance metadata at most once per day.
   if v_limit.request_id is null
      and (v_limit.requested_at is null or v_limit.requested_at < now() - interval '24 hours') then
     v_request_id := net.http_get(
@@ -157,8 +151,6 @@ begin
 
   v_max_characters := greatest(1, coalesce(v_limit.max_characters, 500) - 20);
 
-  -- Use the same trimmed text for length checks, hashing, and publishing.
-  -- A 20-character safety margin avoids edge differences in Unicode counting.
   select cat.key as category,
          trim(item->>'content') as content,
          md5(trim(item->>'content')) as content_hash
