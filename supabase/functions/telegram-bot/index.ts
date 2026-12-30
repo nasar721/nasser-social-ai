@@ -281,7 +281,7 @@ Deno.serve(async (req: Request) => {
   if (text === "/start" || text === "/help") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
+      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /makepost @channel topic لإنشاء مسودة ذكية، /draft @channel text لحفظ مسودة، /drafts لعرض المسودات، /approve UUID لاعتماد مسودة، /reject UUID لرفضها، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
     });
     return json({ ok: true });
   }
@@ -405,6 +405,122 @@ Deno.serve(async (req: Request) => {
   }
 
 
+
+  if (command === "/draft" || command === "/makepost") {
+    const rest = text.slice(commandParts[0].length).trim();
+    const match = rest.match(/^(@[A-Za-z0-9_]{5,32}|https?:\/\/t\.me\/[A-Za-z0-9_]{5,32})\s+([\s\S]+)$/);
+    const usernames = match ? extractChannelUsernames(match[1]) : [];
+    const topic = match?.[2]?.trim() ?? "";
+    if (usernames.length !== 1 || !topic || topic.length > 2000) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: " + command + " @channel موضوع المنشور\nمثال: /makepost @Dahek_Hestiri موقف مضحك عن الدراسة" });
+      return json({ ok: true });
+    }
+    try {
+      const channels = await telegramDb("telegram_managed_channels?select=id,title,username,category,status,can_post_messages&username=eq." + encodeURIComponent(usernames[0]) + "&added_by_telegram_id=eq." + fromId) as any[];
+      const channel = channels[0];
+      if (!channel || channel.status !== "active" || channel.can_post_messages !== true) {
+        await telegram("sendMessage", { chat_id: chatId, text: "القناة غير موجودة ضمن قنواتك النشطة أو أن صلاحية النشر غير متاحة." });
+        return json({ ok: true });
+      }
+      let content = topic;
+      if (command === "/makepost") {
+        const categoryGuidance: Record<string, string> = {
+          confessions: "اكتب خاطرة إنسانية أو قصة اجتماعية عامة ومحترمة دون اختلاق اعترافات من أشخاص حقيقيين أو كشف خصوصيات.",
+          humor: "اكتب نكتة أو موقفاً فكاهياً لطيفاً، دون إساءة أو تنمر أو استهداف فئات.",
+          wisdom: "اكتب حكمة أو قصة قصيرة بعبرة، ولا تنسب اقتباساً لشخص دون تحقق.",
+          islamic: "اكتب تذكيراً إسلامياً عاماً. لا تخترع آيات أو أحاديث أو أحكاماً، وإذا لم تكن متيقناً فاكتفِ بمعنى عام دون نسبة دينية.",
+          tech: "اكتب معلومة تقنية تعليمية دقيقة ومبسطة، وميّز الرأي عن الحقيقة.",
+          general: "اكتب منشوراً عربياً عاماً مفيداً وواضحاً.",
+        };
+        content = await completeAI(
+          "أنت محرر محتوى لقناة Telegram. أنشئ منشوراً عربياً مستقلاً جاهزاً للمراجعة. التصنيف: " + channel.category + ". " + (categoryGuidance[channel.category] ?? categoryGuidance.general) + " لا تضف ادعاءات غير موثوقة أو روابط مختلقة. أعد نص المنشور فقط، بحد أقصى 3500 حرف.",
+          "موضوع المنشور: " + topic,
+          900,
+          0.65,
+        );
+      }
+      content = content.trim();
+      if (!content || content.length > 3900) {
+        await telegram("sendMessage", { chat_id: chatId, text: "المحتوى الناتج فارغ أو أطول من الحد المسموح. اختصر الموضوع وحاول مجدداً." });
+        return json({ ok: true });
+      }
+      const rows = await telegramDb("telegram_channel_posts", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify([{
+          channel_id: channel.id,
+          created_by_telegram_id: fromId,
+          content,
+          status: "draft",
+        }]),
+      }) as any[];
+      const draft = rows[0];
+      await sendGithubText(chatId, "تم حفظ مسودة جديدة للقناة " + channel.title + " (@" + channel.username + ").\nالحالة: مسودة للمراجعة فقط — لم يتم النشر.\nرقم المسودة: " + draft.id + "\n\n" + content + "\n\nللاعتماد: /approve " + draft.id + "\nللرفض: /reject " + draft.id);
+    } catch (error) {
+      console.error("Telegram channel draft creation failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر حفظ المسودة. تحقق من تطبيق تحديث قاعدة البيانات ثم حاول مجدداً." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/drafts") {
+    try {
+      const rows = await telegramDb("telegram_channel_posts?select=id,channel_id,content,status,created_at&created_by_telegram_id=eq." + fromId + "&status=in.(draft,approved)&order=created_at.desc&limit=20") as any[];
+      if (!rows.length) {
+        await telegram("sendMessage", { chat_id: chatId, text: "لا توجد مسودات أو منشورات معتمدة بانتظار الجدولة." });
+        return json({ ok: true });
+      }
+      const channelIds = [...new Set(rows.map((row: any) => row.channel_id))];
+      const channels = await telegramDb("telegram_managed_channels?select=id,title,username&id=in.(" + channelIds.join(",") + ")") as any[];
+      const channelMap = new Map(channels.map((item: any) => [item.id, item]));
+      const lines = rows.map((row: any) => {
+        const channel = channelMap.get(row.channel_id) as any;
+        return "• " + row.id + " — " + (channel?.title ?? "قناة") + " (@" + (channel?.username ?? "غير معروف") + ")\nالحالة: " + (row.status === "draft" ? "مسودة" : "معتمدة بانتظار الجدولة") + "\n" + String(row.content).slice(0, 220);
+      });
+      await sendGithubText(chatId, "مسودات القنوات (آخر 20):\n\n" + lines.join("\n\n"));
+    } catch (error) {
+      console.error("Telegram drafts listing failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر جلب قائمة المسودات." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/approve" || command === "/reject") {
+    const id = commandParts[1] ?? "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: " + command + " UUID — احصل على الرقم من /drafts." });
+      return json({ ok: true });
+    }
+    try {
+      const posts = await telegramDb("telegram_channel_posts?select=id,channel_id,status&id=eq." + id + "&created_by_telegram_id=eq." + fromId) as any[];
+      const post = posts[0];
+      if (!post || !["draft", "approved"].includes(post.status)) {
+        await telegram("sendMessage", { chat_id: chatId, text: "المسودة غير موجودة أو لا يمكن تغيير حالتها." });
+        return json({ ok: true });
+      }
+      const channels = await telegramDb("telegram_managed_channels?select=id,status&id=eq." + post.channel_id + "&added_by_telegram_id=eq." + fromId) as any[];
+      if (!channels[0] || channels[0].status !== "active") {
+        await telegram("sendMessage", { chat_id: chatId, text: "القناة متوقفة أو غير متاحة؛ لم يتم تغيير المسودة." });
+        return json({ ok: true });
+      }
+      const nextStatus = command === "/approve" ? "approved" : "rejected";
+      const update = command === "/approve"
+        ? { status: nextStatus, approved_by_telegram_id: fromId, approved_at: new Date().toISOString(), updated_at: new Date().toISOString() }
+        : { status: nextStatus, updated_at: new Date().toISOString() };
+      const changed = await telegramDb("telegram_channel_posts?id=eq." + id + "&created_by_telegram_id=eq." + fromId + "&status=in.(draft,approved)", {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(update),
+      }) as any[];
+      await telegram("sendMessage", { chat_id: chatId, text: changed.length
+        ? (command === "/approve" ? "تم اعتماد المسودة. لن تُنشر تلقائياً؛ تنتظر إعداد الجدولة." : "تم رفض المسودة.")
+        : "تغيرت حالة المسودة مسبقاً؛ حدّث القائمة باستخدام /drafts." });
+    } catch (error) {
+      console.error("Telegram draft review failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر تحديث حالة المسودة." });
+    }
+    return json({ ok: true });
+  }
 
   if (command === "/setcategory") {
     const args = text.slice(commandParts[0].length).trim().split(/\s+/);
