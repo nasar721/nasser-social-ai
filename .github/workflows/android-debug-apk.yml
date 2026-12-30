@@ -9,6 +9,7 @@ on:
     branches:
       - feat/pwabuilder-integration-2026-12
       - feat/android-capacitor-build-2026-12
+      - fix/android-sdk-package-install-2026-12
   workflow_dispatch:
 
 permissions:
