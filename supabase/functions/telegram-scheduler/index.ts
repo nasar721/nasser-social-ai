@@ -2,6 +2,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const TELEGRAM_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "";
 const SCHEDULER_SECRET = Deno.env.get("TELEGRAM_SCHEDULER_SECRET") ?? "";
+const TELEGRAM_REQUEST_TIMEOUT_MS = 15_000;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -54,6 +55,7 @@ async function logAttempt(postId: string, channelId: string, attempt: number, ou
 async function notifyOwner(ownerId: number, channelTitle: string, postId: string, errorCode: string) {
   const response = await fetch("https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage", {
     method: "POST",
+    signal: AbortSignal.timeout(TELEGRAM_REQUEST_TIMEOUT_MS),
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       chat_id: ownerId,
@@ -266,10 +268,12 @@ Deno.serve(async (req: Request) => {
       if (!claimed?.length) continue;
 
       await logAttempt(post.id, post.channel_id, attempt, "claimed");
+      console.info("Telegram send request started", { postId: post.id, attempt });
       let telegramResponse: Response;
       try {
         telegramResponse = await fetch("https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage", {
           method: "POST",
+          signal: AbortSignal.timeout(TELEGRAM_REQUEST_TIMEOUT_MS),
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ chat_id: channel.chat_id, text: post.content }),
         });
@@ -286,8 +290,10 @@ Deno.serve(async (req: Request) => {
         continue;
       }
 
+      console.info("Telegram send response received", { postId: post.id, status: telegramResponse.status, ok: telegramResponse.ok });
       let telegramResult: any = null;
       try { telegramResult = await telegramResponse.json(); } catch { /* response body unavailable */ }
+      console.info("Telegram send response parsed", { postId: post.id, accepted: telegramResult?.ok === true, messageId: telegramResult?.result?.message_id ?? null });
       if (!telegramResponse.ok || telegramResult?.ok !== true) {
         const errorCode = "telegram_api_rejected_" + telegramResponse.status;
         await db("telegram_channel_posts?id=eq." + encodeURIComponent(post.id) + "&status=eq.processing", {
