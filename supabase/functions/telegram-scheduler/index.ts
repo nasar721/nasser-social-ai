@@ -176,7 +176,7 @@ Deno.serve(async (req: Request) => {
       if (!match) continue;
       const previousAttempt = Number(match[2]);
       const nextAttempt = previousAttempt + 1;
-      if (nextAttempt > OWNER_ALERT_RETRY_DELAYS_MS.length) continue;
+      if (previousAttempt < 1 || previousAttempt > OWNER_ALERT_RETRY_DELAYS_MS.length || nextAttempt > OWNER_ALERT_RETRY_DELAYS_MS.length) continue;
       const lastAttempt = Date.parse(String(post.last_attempt_at ?? ""));
       const waitMs = match[1] === "sending" ? 10 * 60_000 : OWNER_ALERT_RETRY_DELAYS_MS[previousAttempt - 1];
       if (!Number.isFinite(lastAttempt) || now.getTime() - lastAttempt < waitMs) continue;
