@@ -163,6 +163,43 @@ Deno.serve(async (req: Request) => {
     return json({ error: "channel_read_failed" }, 500);
   }
 
+  // Safe live-provider check: reads eligible channels and calls Gemini, but performs no DB writes.
+  // The scheduler secret is still required; never enable this mode from the public bot UI.
+  if (req.headers.get("x-nasser-generator-dry-run") === "true") {
+    const dryResults: Array<{ channel_id: string; outcome: string; generated_posts?: number; dhikr_validated?: boolean }> = [];
+    for (const channel of channels) {
+      try {
+        const themed = await generateThemedPosts(
+          String(channel.category ?? "general"),
+          String(channel.title ?? "قناة عربية"),
+          date,
+        );
+        const dhikr = pickDhikr(date, String(channel.id));
+        dryResults.push({
+          channel_id: channel.id,
+          outcome: "dry_run_ok",
+          generated_posts: themed.length,
+          dhikr_validated: dhikr.length > 0,
+        });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message.slice(0, 100) : "generation_failed";
+        console.error("Telegram content dry-run failed", channel.id, reason);
+        dryResults.push({ channel_id: channel.id, outcome: "failed" });
+      }
+    }
+    const failed = dryResults.filter((item) => item.outcome !== "dry_run_ok").length;
+    return json({
+      ok: failed === 0,
+      mode: "dry_run",
+      writes_performed: 0,
+      local_date: date,
+      channels_checked: channels.length,
+      channels_passed: dryResults.length - failed,
+      channels_failed: failed,
+      results: dryResults,
+    }, failed === 0 ? 200 : 502);
+  }
+
   const results: Array<{ channel_id: string; outcome: string; posts_created?: number }> = [];
   for (const channel of channels) {
     let runId: string | undefined;

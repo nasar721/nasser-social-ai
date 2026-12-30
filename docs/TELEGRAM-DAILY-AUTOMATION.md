@@ -25,7 +25,7 @@ Existing Supabase secrets are reused; no secret values belong in source control:
 1. Apply the migration.
 2. Deploy `telegram-content-generator` with JWT verification disabled; the function validates `x-telegram-scheduler-secret` itself.
 3. Keep the existing `telegram-scheduler` cron job enabled.
-4. Verify a generator invocation returns the expected channel count and 3 scheduled posts per eligible channel. Do not invoke it manually on a production date unless you intend to queue that day's posts.
+4. For a safe live Gemini check, send a POST request to the generator with the existing `x-telegram-scheduler-secret` header and `x-nasser-generator-dry-run: true`. This reads eligible channels and calls Gemini but performs zero database writes; the response reports counts only and never returns generated text. Do not invoke the normal generator manually on a production date unless you intend to queue that day's posts.
 5. Verify scheduler publication logs after the first scheduled time.
 
 ## Rollback
