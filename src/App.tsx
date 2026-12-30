@@ -143,8 +143,9 @@ export default function App(){
     updatedAt:String(row.updated_at||new Date().toISOString()),
     plannedFor:row.planned_for||null,
    }));
-   if(!cloudDrafts.length)return;
+   if(!cloudDrafts.length){setCloudState('لا توجد مسودات سحابية لهذا الحساب حالياً');return;}
    setDrafts(current=>mergeDraftsForCurrentOwner(user.id,()=>storageOwnerRef.current,current,cloudDrafts));
+   setCloudState('تمت مزامنة المسودات السحابية مع مساحة الحساب الحالية');
    setMessage(`تمت مزامنة ${cloudDrafts.length} مسودة من حسابك السحابي.`);
   })();
   return()=>{active=false;};
