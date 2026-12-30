@@ -22,12 +22,40 @@ async function sendGithubText(chatId: number | string, value: string, replyMarku
   }
 }
 
+async function sendAmbiguousPosts(chatId: number | string, ownerId: number) {
+  const channels = await telegramDb(
+    "telegram_managed_channels?select=id,title,username&added_by_telegram_id=eq." + ownerId,
+  ) as any[];
+  const ids = channels.map((item: any) => item.id);
+  if (!ids.length) {
+    await telegram("sendMessage", { chat_id: chatId, text: "لا توجد قنوات مسجلة ضمن حسابك." });
+    return;
+  }
+  const posts = await telegramDb(
+    "telegram_channel_posts?select=id,channel_id,error_code,scheduled_at,last_attempt_at,updated_at&channel_id=in.(" +
+    ids.join(",") + ")&status=eq.ambiguous&order=updated_at.desc&limit=20",
+  ) as any[];
+  const channelMap = new Map(channels.map((item: any) => [item.id, item]));
+  const lines = posts.map((post: any) => {
+    const channel = channelMap.get(post.channel_id) as any;
+    return "• " + (channel?.title ?? "قناة") + (channel?.username ? " (@" + channel.username + ")" : "") +
+      "\nمعرّف المنشور: " + post.id +
+      "\nسبب الالتباس: " + String(post.error_code ?? "غير محدد") +
+      "\nآخر تحديث: " + String(post.updated_at ?? "غير متاح");
+  });
+  await sendGithubText(chatId, lines.length
+    ? "المنشورات التي تحتاج مراجعة يدوية (" + posts.length + "):\n\n" + lines.join("\n\n") +
+      "\n\nمهم: لم تتم إعادة نشر هذه المنشورات تلقائياً لتجنب التكرار."
+    : "لا توجد منشورات ملتبسة تحتاج مراجعة حالياً.");
+}
+
 function mainPanelMarkup() {
   return {
     inline_keyboard: [
       [{ text: "📣 القنوات", callback_data: "panel:channels" }, { text: "📝 المسودات", callback_data: "panel:drafts" }],
       [{ text: "📊 سجل النشر", callback_data: "panel:postlogs" }, { text: "✍️ إنشاء منشور", callback_data: "panel:compose" }],
       [{ text: "🧭 حالة البوت", callback_data: "panel:status" }, { text: "🐙 GitHub", callback_data: "panel:github" }],
+      [{ text: "⚠️ منشورات تحتاج مراجعة", callback_data: "panel:ambiguous" }],
       [{ text: "❔ المساعدة", callback_data: "panel:help" }],
     ],
   };
@@ -309,11 +337,20 @@ Deno.serve(async (req: Request) => {
       await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "غير مصرح بهذا الإجراء.", show_alert: true });
       return json({ ok: true, ignored: true });
     }
-    if (!/^panel:(home|github|channels|drafts|postlogs|compose|status|repos|prs|issues|branches|commits|runs|help)$/.test(action)) {
+    if (!/^panel:(home|github|channels|drafts|postlogs|compose|status|repos|prs|issues|branches|commits|runs|ambiguous|help)$/.test(action)) {
       await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "زر غير صالح.", show_alert: true });
       return json({ ok: true, ignored: true });
     }
     await telegram("answerCallbackQuery", { callback_query_id: callback.id });
+    if (action === "panel:ambiguous") {
+      try {
+        await sendAmbiguousPosts(callbackChatId, Number(callbackUserId));
+      } catch (error) {
+        console.error("Telegram ambiguous-post panel failed", error);
+        await telegram("sendMessage", { chat_id: callbackChatId, text: "تعذر تحميل المنشورات الملتبسة." });
+      }
+      return json({ ok: true });
+    }
     if (action === "panel:home") {
       await editPanelMessage(callback, "لوحة تحكم NASSER AI\nاختر الخدمة التي تريدها:", mainPanelMarkup());
       return json({ ok: true });
@@ -456,7 +493,7 @@ Deno.serve(async (req: Request) => {
   if (text === "/start" || text === "/help") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /makepost @channel topic لإنشاء مسودة ذكية، /draft @channel text لحفظ مسودة، /drafts لعرض المسودات، /approve UUID لاعتماد مسودة، /reject UUID لرفضها، /autopublish @channel on|off للتحكم بالنشر التلقائي، /schedule UUID ISO-time للجدولة، /cancelpost UUID للإلغاء، /postlogs لسجل المحاولات، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
+      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /makepost @channel topic لإنشاء مسودة ذكية، /draft @channel text لحفظ مسودة، /drafts لعرض المسودات، /approve UUID لاعتماد مسودة، /reject UUID لرفضها، /autopublish @channel on|off للتحكم بالنشر التلقائي، /schedule UUID ISO-time للجدولة، /cancelpost UUID للإلغاء، /postlogs لسجل المحاولات، /ambiguous لمراجعة المنشورات الملتبسة، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
       reply_markup: mainPanelMarkup(),
     });
     return json({ ok: true });
@@ -536,6 +573,16 @@ Deno.serve(async (req: Request) => {
 
   const commandParts = text.split(/\s+/);
   const command = (commandParts[0] ?? "").split("@")[0];
+
+  if (command === "/ambiguous") {
+    try {
+      await sendAmbiguousPosts(chatId, Number(fromId));
+    } catch (error) {
+      console.error("Telegram ambiguous-post list failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر قراءة قائمة المنشورات الملتبسة." });
+    }
+    return json({ ok: true });
+  }
 
   if (["/issues", "/branches", "/commits", "/runs"].includes(command)) {
     if (!GITHUB_TOKEN) {
