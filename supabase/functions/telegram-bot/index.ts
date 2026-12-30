@@ -909,7 +909,7 @@ Deno.serve(async (req: Request) => {
       1200,
       0.5,
     );
-    const chunks = answer.match(/[\\s\\S]{1,3900}/g) ?? ["لم يصل رد صالح."];
+    const chunks = answer.match(/[\s\S]{1,3900}/g) ?? ["لم يصل رد صالح."];
     for (const chunk of chunks) await telegram("sendMessage", { chat_id: chatId, text: chunk });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "unknown_error";
