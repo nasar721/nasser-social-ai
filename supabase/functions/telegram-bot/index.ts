@@ -162,6 +162,33 @@ async function telegramDb(path: string, init: RequestInit = {}) {
   return await response.json();
 }
 
+async function sendAmbiguousPosts(chatId: number | string, ownerId: number) {
+  const channels = await telegramDb(
+    "telegram_managed_channels?select=id,title,username&added_by_telegram_id=eq." + ownerId,
+  ) as any[];
+  const ids = channels.map((item: any) => item.id);
+  if (!ids.length) {
+    await telegram("sendMessage", { chat_id: chatId, text: "لا توجد قنوات مسجلة ضمن حسابك." });
+    return;
+  }
+  const posts = await telegramDb(
+    "telegram_channel_posts?select=id,channel_id,error_code,scheduled_at,last_attempt_at,updated_at&channel_id=in.(" +
+    ids.join(",") + ")&status=eq.ambiguous&order=updated_at.desc&limit=20",
+  ) as any[];
+  const channelMap = new Map(channels.map((item: any) => [item.id, item]));
+  const lines = posts.map((post: any) => {
+    const channel = channelMap.get(post.channel_id) as any;
+    return "• " + (channel?.title ?? "قناة") + (channel?.username ? " (@" + channel.username + ")" : "") +
+      "\\nمعرّف المنشور: " + post.id +
+      "\\nسبب الالتباس: " + String(post.error_code ?? "غير محدد") +
+      "\\nآخر تحديث: " + String(post.updated_at ?? "غير متاح");
+  });
+  await sendGithubText(chatId, lines.length
+    ? "المنشورات التي تحتاج مراجعة يدوية (" + posts.length + "):\\n\\n" + lines.join("\\n\\n") +
+      "\\n\\nمهم: لم تتم إعادة نشر هذه المنشورات تلقائياً لتجنب التكرار."
+    : "لا توجد منشورات ملتبسة تحتاج مراجعة حالياً.");
+}
+
 function extractChannelUsernames(value: string) {
   const matches = value.match(/@[A-Za-z0-9_]{5,32}|https?:\/\/t\.me\/[A-Za-z0-9_]{5,32}/g) ?? [];
   return [...new Set(matches.map((item) => item.startsWith("@")
@@ -266,11 +293,20 @@ Deno.serve(async (req: Request) => {
       await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "غير مصرح بهذا الإجراء.", show_alert: true });
       return json({ ok: true, ignored: true });
     }
-    if (!/^panel:(repos|prs|issues|branches|commits|runs|help)$/.test(action)) {
+    if (!/^panel:(repos|prs|issues|branches|commits|runs|ambiguous|help)$/.test(action)) {
       await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "زر غير صالح.", show_alert: true });
       return json({ ok: true, ignored: true });
     }
     await telegram("answerCallbackQuery", { callback_query_id: callback.id });
+    if (action === "panel:ambiguous") {
+      try {
+        await sendAmbiguousPosts(callbackChatId, Number(callbackUserId));
+      } catch (error) {
+        console.error("Telegram ambiguous-post panel failed", error);
+        await telegram("sendMessage", { chat_id: callbackChatId, text: "تعذر تحميل المنشورات الملتبسة." });
+      }
+      return json({ ok: true });
+    }
     if (action === "panel:help") {
       await telegram("sendMessage", { chat_id: callbackChatId, text: "أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs، /pr الرقم، /issues، /branches، /commits، /runs، /checks الرقم. استخدم /panel لفتح لوحة التحكم." });
       return json({ ok: true });
@@ -328,7 +364,7 @@ Deno.serve(async (req: Request) => {
   if (text === "/start" || text === "/help") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /makepost @channel topic لإنشاء مسودة ذكية، /draft @channel text لحفظ مسودة، /drafts لعرض المسودات، /approve UUID لاعتماد مسودة، /reject UUID لرفضها، /autopublish @channel on|off للتحكم بالنشر التلقائي، /schedule UUID ISO-time للجدولة، /cancelpost UUID للإلغاء، /postlogs لسجل المحاولات، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
+      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /makepost @channel topic لإنشاء مسودة ذكية، /draft @channel text لحفظ مسودة، /drafts لعرض المسودات، /approve UUID لاعتماد مسودة، /reject UUID لرفضها، /autopublish @channel on|off للتحكم بالنشر التلقائي، /schedule UUID ISO-time للجدولة، /cancelpost UUID للإلغاء، /postlogs لسجل المحاولات، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. /ambiguous لعرض المنشورات الملتبسة التي تحتاج مراجعة يدوية. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
     });
     return json({ ok: true });
   }
@@ -342,6 +378,7 @@ Deno.serve(async (req: Request) => {
           [{ text: "المستودعات", callback_data: "panel:repos" }, { text: "طلبات السحب", callback_data: "panel:prs" }],
           [{ text: "المشكلات", callback_data: "panel:issues" }, { text: "الفروع", callback_data: "panel:branches" }],
           [{ text: "آخر الالتزامات", callback_data: "panel:commits" }, { text: "GitHub Actions", callback_data: "panel:runs" }],
+          [{ text: "منشورات تحتاج مراجعة", callback_data: "panel:ambiguous" }],
           [{ text: "المساعدة", callback_data: "panel:help" }],
         ],
       },
@@ -640,6 +677,16 @@ Deno.serve(async (req: Request) => {
     } catch (error) {
       console.error("Telegram post cancellation failed", error);
       await telegram("sendMessage", { chat_id: chatId, text: "تعذر إلغاء المنشور." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/ambiguous") {
+    try {
+      await sendAmbiguousPosts(chatId, Number(fromId));
+    } catch (error) {
+      console.error("Telegram ambiguous-post list failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر قراءة قائمة المنشورات الملتبسة." });
     }
     return json({ ok: true });
   }
