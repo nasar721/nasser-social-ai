@@ -508,11 +508,11 @@ Deno.serve(async (req: Request) => {
       console.error("Telegram channel draft creation failed", reason);
       let userMessage = "تعذر إنشاء المسودة الذكية الآن. يمكنك استخدام /draft لحفظ نص يدوي.";
       if (reason.startsWith("ai_provider_error:401:")) {
-        userMessage = "رفض Gemini مفتاح API (401). تحقق من GEMINI_API_KEY في أسرار Supabase؛ لم تتأثر قاعدة البيانات."
+        userMessage = "رفض Gemini مفتاح API (401). تحقق من GEMINI_API_KEY في أسرار Supabase؛ لم تتأثر قاعدة البيانات.";
       } else if (reason.startsWith("ai_provider_error:429:")) {
-        userMessage = "وصل Gemini إلى حد الحصة أو معدل الطلبات (429). راجع حدود مشروعك في Google AI Studio ثم أعد المحاولة؛ الحفظ اليدوي متاح."
+        userMessage = "وصل Gemini إلى حد الحصة أو معدل الطلبات (429). راجع حدود مشروعك في Google AI Studio ثم أعد المحاولة؛ الحفظ اليدوي متاح.";
       } else if (reason.startsWith("ai_provider_error:400:")) {
-        userMessage = "رفض Gemini إعداد الطلب أو اسم النموذج (400). تحقق من GEMINI_MODEL وتوفره في خطتك؛ الحفظ اليدوي متاح."
+        userMessage = "رفض Gemini إعداد الطلب أو اسم النموذج (400). تحقق من GEMINI_MODEL وتوفره في خطتك؛ الحفظ اليدوي متاح.";
       } else if (reason.startsWith("ai_provider_error:")) {
         userMessage = "تعذر الاتصال بمزوّد الذكاء الاصطناعي (HTTP " + (reason.split(":")[1] || "غير معروف") + "). راجع سجل Edge Function؛ الحفظ اليدوي متاح.";
       } else if (reason === "empty_ai_response") {
