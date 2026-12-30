@@ -59,6 +59,7 @@ async function notifyOwner(ownerId: number, channelTitle: string, postId: string
   if (!response.ok || result?.ok !== true) throw new Error("owner_alert_failed");
 }
 const OWNER_ALERT_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
+const OWNER_ALERT_MAX_ATTEMPTS = OWNER_ALERT_RETRY_DELAYS_MS.length + 1;
 async function deliverOwnerAlert(post: any, attempt: number, expectedCode: string) {
   const sendingCode = "owner_alert_sending_" + attempt;
   const claimed = await db(
@@ -87,7 +88,7 @@ async function deliverOwnerAlert(post: any, attempt: number, expectedCode: strin
     });
     return "sent";
   } catch (error) {
-    const nextCode = attempt >= OWNER_ALERT_RETRY_DELAYS_MS.length
+    const nextCode = attempt >= OWNER_ALERT_MAX_ATTEMPTS
       ? "owner_alert_exhausted"
       : "owner_alert_retry_" + attempt + "_failed";
     try {
@@ -175,11 +176,21 @@ Deno.serve(async (req: Request) => {
       const match = String(post.error_code ?? "").match(/^owner_alert_(retry|sending)_(\d+)(?:_failed)?$/);
       if (!match) continue;
       const previousAttempt = Number(match[2]);
-      const nextAttempt = previousAttempt + 1;
-      if (previousAttempt < 1 || previousAttempt > OWNER_ALERT_RETRY_DELAYS_MS.length || nextAttempt > OWNER_ALERT_RETRY_DELAYS_MS.length) continue;
       const lastAttempt = Date.parse(String(post.last_attempt_at ?? ""));
+      if (previousAttempt < 1 || previousAttempt > OWNER_ALERT_MAX_ATTEMPTS || !Number.isFinite(lastAttempt)) continue;
+      if (previousAttempt === OWNER_ALERT_MAX_ATTEMPTS) {
+        if (match[1] === "sending" && now.getTime() - lastAttempt >= 10 * 60_000) {
+          await db("telegram_channel_posts?id=eq." + encodeURIComponent(post.id) + "&status=eq.ambiguous&error_code=eq." + encodeURIComponent(String(post.error_code)), {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({ error_code: "owner_alert_exhausted", updated_at: new Date().toISOString() }),
+          });
+        }
+        continue;
+      }
+      const nextAttempt = previousAttempt + 1;
       const waitMs = match[1] === "sending" ? 10 * 60_000 : OWNER_ALERT_RETRY_DELAYS_MS[previousAttempt - 1];
-      if (!Number.isFinite(lastAttempt) || now.getTime() - lastAttempt < waitMs) continue;
+      if (now.getTime() - lastAttempt < waitMs) continue;
       const retryResult = await deliverOwnerAlert(post, nextAttempt, String(post.error_code));
       if (retryResult === "sent") staleStats.alerts_sent += 1;
       else if (retryResult === "failed") staleStats.alerts_failed += 1;
