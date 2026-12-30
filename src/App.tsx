@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
+import { mergeDraftsForCurrentOwner } from './ownerScopedDraftMerge';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
@@ -132,7 +133,7 @@ export default function App(){
     .in('status',['draft','ready'])
     .order('updated_at',{ascending:false})
     .limit(200);
-   if(!active)return;
+   if(!active||storageOwnerRef.current!==user.id)return;
    if(error){setMessage('تعذر تحميل المسودات السحابية؛ احتفظنا بالنسخة المحلية.');return;}
    const cloudDrafts:Draft[]=(data||[]).map((row:any)=>({
     id:String(row.id),
@@ -142,12 +143,9 @@ export default function App(){
     updatedAt:String(row.updated_at||new Date().toISOString()),
     plannedFor:row.planned_for||null,
    }));
-   if(!cloudDrafts.length)return;
-   setDrafts(current=>{
-    const byId=new Map(current.map(item=>[item.id,item]));
-    for(const item of cloudDrafts)byId.set(item.id,item);
-    return [...byId.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
-   });
+   if(!cloudDrafts.length){setCloudState('لا توجد مسودات سحابية لهذا الحساب حالياً');return;}
+   setDrafts(current=>mergeDraftsForCurrentOwner(user.id,()=>storageOwnerRef.current,current,cloudDrafts));
+   setCloudState('تمت مزامنة المسودات السحابية مع مساحة الحساب الحالية');
    setMessage(`تمت مزامنة ${cloudDrafts.length} مسودة من حسابك السحابي.`);
   })();
   return()=>{active=false;};
@@ -185,7 +183,6 @@ export default function App(){
   void CapacitorApp.getLaunchUrl().then(launch=>{if(launch?.url)void processAuthUrl(launch.url);}).catch(error=>console.warn('Android launch URL check failed:',error));
   return()=>{alive=false;removeListener?.();};
  },[]);
- useEffect(()=>{if(!user)return; let alive=true; (async()=>{setCloudState('جارٍ تحميل المسودات السحابية...'); const {data,error}=await supabase.from('content_drafts').select('id,title,body,status,updated_at,planned_for').order('updated_at',{ascending:false}); if(!alive)return; if(error){setCloudState('تعذر تحميل المسودات السحابية');setMessage('تعذر تحميل المسودات: '+error.message);return;} const remote=(data||[]).map((d:any)=>({id:d.id,title:d.title,body:d.body,status:(d.status==='ready'?'ready':'draft') as Draft['status'],updatedAt:d.updated_at,plannedFor:d.planned_for??null})); setDrafts(prev=>{const map=new Map(prev.map(d=>[d.id,d])); for(const d of remote){const local=map.get(d.id); if(!local||new Date(d.updatedAt).getTime()>new Date(local.updatedAt).getTime())map.set(d.id,d);} return [...map.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));}); setCloudState('تم تحميل السحابة مع الحفاظ على النسخ المحلية الأحدث');})(); return ()=>{alive=false;};},[user?.id]);
  useEffect(()=>{if(active==='مساعد المحتوى')setAssistantOpen(true);},[active]);
  useEffect(()=>{document.title='NASSER | Nasser Social AI';},[]);
  const totals=useMemo(()=>posts.reduce((a,p)=>({likes:a.likes+(p.metrics?.likes||0),comments:a.comments+(p.metrics?.comments||0),shares:a.shares+(p.metrics?.shares||0)}),{likes:0,comments:0,shares:0}),[posts]);
