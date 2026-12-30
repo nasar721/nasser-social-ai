@@ -7,9 +7,9 @@ const checks = [
   ["manifest scope is root", manifest.scope === "/"],
   ["manifest has an icon", Array.isArray(manifest.icons) && manifest.icons.length > 0],
   ["icon is local SVG", manifest.icons?.some((icon) => icon.src === "/icons/nasser-icon.svg" && icon.type === "image/svg+xml")],
-  ["service worker uses a versioned shell cache", /CACHE_NAME\\s*=\\s*["']nasser-social-ai-shell-v\\d+["']/.test(sw)],
+  ["service worker uses a versioned shell cache", sw.includes('const CACHE_NAME = "nasser-social-ai-shell-v1"')],
   ["service worker excludes API and auth paths", sw.includes("Never cache authentication") && ["auth", "rest", "functions", "storage"].every((part) => sw.includes(part))],
-  ["service worker does not intercept non-GET requests", /request\\.method\\s*!==\\s*["']GET["']/.test(sw)],
+  ["service worker does not intercept non-GET requests", sw.includes('if (request.method !== "GET") return;')],
 ];
 await access(new URL("../public/icons/nasser-icon.svg", import.meta.url));
 for (const [name, ok] of checks) console.log(`${ok ? "PASS" : "FAIL"} ${name}`);
