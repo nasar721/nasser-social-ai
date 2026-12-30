@@ -26,7 +26,8 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Never cache authentication, database, Edge Function, or API responses.
-  if (/\\/(auth|rest\\/v1|functions\\/v1|storage\\/v1)(\\/|$)/i.test(url.pathname)) return;
+  const API_PREFIXES = ["/auth/", "/rest/v1/", "/functions/v1/", "/storage/v1/"];
+  if (API_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return;
 
   if (request.mode === "navigate") {
     event.respondWith(
