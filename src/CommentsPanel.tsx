@@ -3,9 +3,11 @@ import { Download, MessageCircle, Search, Trash2, PlusCircle, ShieldCheck } from
 
 type CommentItem = { id: string; text: string; createdAt: string };
 type Category = "سؤال" | "يحتاج مراجعة" | "إيجابي" | "عام";
-const readComments = (key: string): CommentItem[] => {
+const legacyKey = "nsa_audience_comments";
+const readComments = (key: string, ownerId: string): CommentItem[] => {
   try {
-    const value = JSON.parse(localStorage.getItem(key) || "[]");
+    const raw = localStorage.getItem(key) ?? (ownerId === "guest" ? localStorage.getItem(legacyKey) : null) ?? "[]";
+    const value = JSON.parse(raw);
     return Array.isArray(value) ? value.filter((item): item is CommentItem => !!item && typeof item.id === "string" && typeof item.text === "string") : [];
   } catch { return []; }
 };
@@ -22,7 +24,7 @@ const csvCell = (value: string) => { const safe = /^[\s\u0000-\u001f]*[=+\-@]/.t
 
 export default function CommentsPanel({ ownerId }: { ownerId: string }) {
   const key = `nsa_audience_comments:${ownerId}`;
-  const [items, setItems] = useState<CommentItem[]>(() => readComments(key));
+  const [items, setItems] = useState<CommentItem[]>(() => readComments(key, ownerId));
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -50,10 +52,10 @@ export default function CommentsPanel({ ownerId }: { ownerId: string }) {
     link.href = url; link.download = "nasser-social-ai-comments.csv"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return <section className="comments-workspace">
-    <div className="notice"><ShieldCheck size={18}/><div><b>خصوصية التعليقات</b><span>الفرز بالكلمات المفتاحية فقط، ويُحفظ محليًا على هذا الجهاز. لا يمثل تحليلًا دقيقًا للمشاعر ولا يرسل التعليقات إلى خادم.</span></div></div>
+    <div className="notice"><ShieldCheck size={18}/><div><b>خصوصية التعليقات</b><span>الفرز بالكلمات المفتاحية فقط، ويُحفظ محليًا في مساحة هذا الحساب على هذا الجهاز. لا يمثل تحليلًا دقيقًا للمشاعر ولا يرسل التعليقات إلى خادم.</span></div></div>
     <div className="panel editor">
       <label>أضف التعليقات (تعليق واحد في كل سطر)<textarea rows={5} value={draft} onChange={event => setDraft(event.target.value)} placeholder={"ما أفضل وقت للنشر؟\nشكرًا على المعلومة المفيدة\nأحتاج توضيحًا لهذه النقطة..."}/></label>
-      <div className="settings-actions"><button className="primary" onClick={add}><PlusCircle size={15}/> إضافة التعليقات</button><button className="outline" disabled={!items.length} onClick={exportCsv}><Download size={15}/> تصدير CSV</button><button className="outline danger" disabled={!items.length} onClick={() => { if (window.confirm("حذف جميع التعليقات المحفوظة على هذا الجهاز؟")) persist([]); }}><Trash2 size={15}/> مسح الكل</button></div>
+      <div className="settings-actions"><button className="primary" onClick={add}><PlusCircle size={15}/> إضافة التعليقات</button><button className="outline" disabled={!items.length} onClick={exportCsv}><Download size={15}/> تصدير CSV</button><button className="outline danger" disabled={!items.length} onClick={() => { if (window.confirm("حذف جميع التعليقات المحفوظة لهذا الحساب على هذا الجهاز؟")) persist([]); }}><Trash2 size={15}/> مسح الكل</button></div>
       <small className="muted" aria-live="polite">{notice}</small>
     </div>
     <div className="stats">
