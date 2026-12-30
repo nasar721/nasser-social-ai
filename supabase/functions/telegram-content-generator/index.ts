@@ -19,9 +19,22 @@ async function db(path: string, init: RequestInit = {}) {
       ...(init.headers ?? {}),
     },
   });
-  if (!response.ok) throw new Error("database_request_failed_" + response.status);
+  if (!response.ok) {
+    const errorBody = await response.text().catch(() => "");
+    throw new Error("database_request_failed_" + response.status +
+      (errorBody ? "_" + errorBody.slice(0, 160) : ""));
+  }
+
+  // PostgREST may return an empty body for 201/200 when Prefer: return=minimal.
+  // Never parse an empty successful response as JSON.
   if (response.status === 204) return null;
-  return await response.json();
+  const responseText = await response.text();
+  if (!responseText.trim()) return null;
+  try {
+    return JSON.parse(responseText);
+  } catch {
+    throw new Error("database_invalid_json_response");
+  }
 }
 
 function localDate() {
