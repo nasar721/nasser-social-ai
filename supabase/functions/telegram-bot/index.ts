@@ -407,7 +407,7 @@ Deno.serve(async (req: Request) => {
 
 
   if (command === "/setcategory") {
-    const args = text.slice(commandParts[0].length).trim().split(/\\s+/);
+    const args = text.slice(commandParts[0].length).trim().split(/\s+/);
     const usernames = extractChannelUsernames(args[0] ?? "");
     const rawCategory = (args[1] ?? "").toLowerCase();
     const categories: Record<string, string> = {
@@ -420,7 +420,7 @@ Deno.serve(async (req: Request) => {
     };
     const category = categories[rawCategory];
     if (usernames.length !== 1 || !category) {
-      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /setcategory @channel category\\nالتصنيفات: confessions، humor، wisdom، islamic، tech، general. ويمكنك استخدام الأسماء العربية." });
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /setcategory @channel category\nالتصنيفات: confessions، humor، wisdom، islamic، tech، general. ويمكنك استخدام الأسماء العربية." });
       return json({ ok: true });
     }
     try {
