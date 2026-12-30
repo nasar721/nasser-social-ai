@@ -83,15 +83,44 @@ async function generateThemedPosts(category: string, title: string, date: string
       headers: { "x-goog-api-key": GEMINI_API_KEY, "content-type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.75, maxOutputTokens: 1500, responseMimeType: "application/json" },
+        generationConfig: {
+          temperature: 0.65,
+          maxOutputTokens: 4096,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              posts: { type: "ARRAY", minItems: 2, maxItems: 2, items: { type: "STRING" } },
+            },
+            required: ["posts"],
+          },
+        },
       }),
     },
   );
-  if (!response.ok) throw new Error("gemini_request_failed_" + response.status);
-  const result = await response.json();
-  const raw = result?.candidates?.[0]?.content?.parts?.map((part: any) => part?.text ?? "").join("").trim();
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const providerCode = result?.error?.status ?? result?.error?.code ?? response.status;
+    throw new Error("gemini_request_failed_" + providerCode);
+  }
+  const candidate = result?.candidates?.[0];
+  if (candidate?.finishReason === "MAX_TOKENS") throw new Error("gemini_output_truncated");
+  if (!candidate?.content?.parts?.length) {
+    const reason = candidate?.finishReason ?? result?.promptFeedback?.blockReason ?? "empty_response";
+    throw new Error("gemini_no_content_" + String(reason).toLowerCase());
+  }
+  const raw = candidate.content.parts.map((part: any) => part?.text ?? "").join("").trim();
   if (!raw) throw new Error("empty_generation");
-  const parsed = JSON.parse(raw);
+  const unfenced = raw.replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
+  const firstBrace = unfenced.indexOf("{");
+  const lastBrace = unfenced.lastIndexOf("}");
+  if (firstBrace < 0 || lastBrace <= firstBrace) throw new Error("gemini_invalid_json_response");
+  let parsed: any;
+  try {
+    parsed = JSON.parse(unfenced.slice(firstBrace, lastBrace + 1));
+  } catch {
+    throw new Error("gemini_invalid_json_response");
+  }
   if (!Array.isArray(parsed?.posts) || parsed.posts.length !== 2) throw new Error("invalid_generation_shape");
   const posts = parsed.posts.map((item: unknown) => String(item).trim());
   if (posts.some((item: string) => item.length < 120 || item.length > 3900)) throw new Error("invalid_post_length");
@@ -134,11 +163,49 @@ Deno.serve(async (req: Request) => {
           status: "processing",
         }]),
       }) as any[];
-      if (!claim?.length) {
-        results.push({ channel_id: channel.id, outcome: "already_generated_or_claimed" });
-        continue;
+      if (claim?.length) {
+        runId = claim[0].id;
+      } else {
+        const existing = await db(
+          "telegram_content_generation_runs?select=id,status,posts_created&channel_id=eq." +
+            encodeURIComponent(String(channel.id)) + "&local_date=eq." + encodeURIComponent(date) + "&limit=1",
+        ) as any[];
+        const failedRun = existing?.[0];
+        if (!failedRun || failedRun.status !== "failed" || Number(failedRun.posts_created) !== 0) {
+          results.push({ channel_id: channel.id, outcome: "already_generated_or_claimed" });
+          continue;
+        }
+
+        const existingPosts = await db(
+          "telegram_channel_posts?select=id,scheduled_at,status&channel_id=eq." +
+            encodeURIComponent(String(channel.id)) + "&scheduled_at=gte." +
+            encodeURIComponent(scheduledAt(date, 0)) + "&scheduled_at=lt." +
+            encodeURIComponent(scheduledAt(date, 24)),
+        ) as any[];
+        const targetTimes = [9, 15, 21].map((hour) => new Date(scheduledAt(date, hour)).getTime());
+        const hasTargetSlot = (existingPosts ?? []).some((post: any) =>
+          targetTimes.includes(new Date(post.scheduled_at).getTime()) &&
+          ["scheduled", "published", "publishing"].includes(String(post.status))
+        );
+        if (hasTargetSlot) {
+          results.push({ channel_id: channel.id, outcome: "retry_blocked_existing_posts" });
+          continue;
+        }
+
+        const retryClaim = await db(
+          "telegram_content_generation_runs?id=eq." + encodeURIComponent(String(failedRun.id)) + "&status=eq.failed",
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify({ status: "processing", error_code: null, completed_at: null }),
+          },
+        ) as any[];
+        if (!retryClaim?.length) {
+          results.push({ channel_id: channel.id, outcome: "already_claimed" });
+          continue;
+        }
+        runId = failedRun.id;
       }
-      runId = claim[0].id;
 
       const themed = await generateThemedPosts(String(channel.category ?? "general"), String(channel.title ?? "قناة عربية"), date);
       const ownerId = Number(channel.added_by_telegram_id);
