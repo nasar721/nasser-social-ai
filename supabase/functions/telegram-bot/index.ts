@@ -12,7 +12,7 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "
 
 
 async function sendGithubText(chatId: number | string, value: string, replyMarkup?: Record<string, unknown>) {
-  const chunks = value.match(/[\\s\\S]{1,3500}/g) ?? ["لا توجد نتائج."];
+  const chunks = value.match(/[\s\S]{1,3500}/g) ?? ["لا توجد نتائج."];
   for (let index = 0; index < chunks.length; index++) {
     await telegram("sendMessage", {
       chat_id: chatId,
