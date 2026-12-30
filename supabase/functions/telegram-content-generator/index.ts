@@ -88,34 +88,47 @@ async function generateThemedPosts(category: string, title: string, date: string
     "تاريخ خطة النشر: " + date,
   ].join("\n");
 
-  const response = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/" +
-      encodeURIComponent(GEMINI_MODEL) + ":generateContent",
-    {
-      method: "POST",
-      headers: { "x-goog-api-key": GEMINI_API_KEY, "content-type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.65,
-          maxOutputTokens: 4096,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              posts: { type: "ARRAY", minItems: 2, maxItems: 2, items: { type: "STRING" } },
+  let result: any = null;
+  let providerSucceeded = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+        encodeURIComponent(GEMINI_MODEL) + ":generateContent",
+      {
+        method: "POST",
+        headers: { "x-goog-api-key": GEMINI_API_KEY, "content-type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.65,
+            maxOutputTokens: 4096,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                posts: { type: "ARRAY", minItems: 2, maxItems: 2, items: { type: "STRING" } },
+              },
+              required: ["posts"],
             },
-            required: ["posts"],
           },
-        },
-      }),
-    },
-  );
-  const result = await response.json().catch(() => null);
-  if (!response.ok) {
+        }),
+      },
+    );
+    result = await response.json().catch(() => null);
+    if (response.ok) {
+      providerSucceeded = true;
+      break;
+    }
     const providerCode = result?.error?.status ?? result?.error?.code ?? response.status;
+    const temporarilyUnavailable = response.status === 503 || providerCode === "UNAVAILABLE";
+    if (temporarilyUnavailable && attempt === 0) {
+      console.warn("Gemini temporarily unavailable; retrying once after 1500ms", GEMINI_MODEL);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      continue;
+    }
     throw new Error("gemini_request_failed_" + providerCode);
   }
+  if (!providerSucceeded) throw new Error("gemini_request_failed_unavailable");
   const candidate = result?.candidates?.[0];
   if (candidate?.finishReason === "MAX_TOKENS") throw new Error("gemini_output_truncated");
   if (!candidate?.content?.parts?.length) {
