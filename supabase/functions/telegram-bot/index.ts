@@ -281,7 +281,7 @@ Deno.serve(async (req: Request) => {
   if (text === "/start" || text === "/help") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /pausechannel @username، /resumechannel @username. أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
+      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
     });
     return json({ ok: true });
   }
@@ -405,6 +405,38 @@ Deno.serve(async (req: Request) => {
   }
 
 
+
+  if (command === "/setcategory") {
+    const args = text.slice(commandParts[0].length).trim().split(/\s+/);
+    const usernames = extractChannelUsernames(args[0] ?? "");
+    const rawCategory = (args[1] ?? "").toLowerCase();
+    const categories: Record<string, string> = {
+      general: "general",
+      confessions: "confessions", confession: "confessions", فضفضة: "confessions", اعترافات: "confessions",
+      humor: "humor", comedy: "humor", funny: "humor", فكاهة: "humor", نكت: "humor", ضحك: "humor",
+      wisdom: "wisdom", stories: "wisdom", حكم: "wisdom", قصص: "wisdom",
+      islamic: "islamic", azkar: "islamic", أذكار: "islamic", ديني: "islamic",
+      tech: "tech", technology: "tech", تقنية: "tech", تعليم: "tech",
+    };
+    const category = categories[rawCategory];
+    if (usernames.length !== 1 || !category) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /setcategory @channel category\nالتصنيفات: confessions، humor، wisdom، islamic، tech، general. ويمكنك استخدام الأسماء العربية." });
+      return json({ ok: true });
+    }
+    try {
+      const rows = await telegramDb(`telegram_managed_channels?username=eq.${encodeURIComponent(usernames[0])}&added_by_telegram_id=eq.${fromId}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ category, updated_at: new Date().toISOString() }),
+      }) as any[];
+      await telegram("sendMessage", { chat_id: chatId, text: rows.length
+        ? `تم تحديث تصنيف @${usernames[0]} إلى: ${category}.`
+        : "القناة غير مسجلة ضمن قنواتك. استخدم /channels للتحقق." });
+    } catch {
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر تحديث تصنيف القناة. حاول لاحقاً." });
+    }
+    return json({ ok: true });
+  }
 
   if (command === "/channels") {
     try {
