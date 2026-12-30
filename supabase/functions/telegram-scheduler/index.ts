@@ -118,20 +118,11 @@ Deno.serve(async (req: Request) => {
         if (!Number.isSafeInteger(ownerId)) throw new Error("invalid_channel_owner");
         await notifyOwner(ownerId, String(channel?.title ?? "قناة تيليجرام"), stalePost.id, "stale_processing_timeout_ambiguous");
         staleStats.alerts_sent += 1;
-      } catch {
+      } catch (alertError) {
         staleStats.alerts_failed += 1;
-        try {
-          await logAttempt(
-            stalePost.id,
-            stalePost.channel_id,
-            Math.max(1, attempt),
-            "alert_failed",
-            undefined,
-            "owner_alert_failed",
-          );
-        } catch (logError) {
-          console.error("Telegram stale-post alert logging failed", stalePost.id, logError);
-        }
+        // Alert failures are reported in the scheduler summary and logs.
+        // Do not write an unsupported outcome to telegram_channel_publish_logs.
+        console.error("Telegram stale-post owner alert failed", stalePost.id, alertError);
       }
     }
   } catch (error) {
