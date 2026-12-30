@@ -38,6 +38,27 @@ async function logAttempt(postId: string, channelId: string, attempt: number, ou
   });
 }
 
+async function notifyOwner(ownerId: number, channelTitle: string, postId: string, errorCode: string) {
+  const response = await fetch("https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chat_id: ownerId,
+      text: [
+        "⚠️ تنبيه من NASSER AI",
+        "تعذر تأكيد حالة منشور مجدول، لذلك أوقفنا إعادة إرساله تلقائياً لتجنب التكرار.",
+        "القناة: " + channelTitle,
+        "معرّف المنشور: " + postId,
+        "الحالة: ambiguous",
+        "رمز الحالة: " + errorCode,
+        "يرجى مراجعة المنشور في لوحة إدارة البوت قبل أي إعادة محاولة.",
+      ].join("\n"),
+    }),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.ok !== true) throw new Error("owner_alert_failed");
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!SCHEDULER_SECRET || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !TELEGRAM_BOT_TOKEN) {
@@ -47,12 +68,72 @@ Deno.serve(async (req: Request) => {
     return json({ error: "unauthorized" }, 401);
   }
 
-  const now = new Date().toISOString();
+  const now = new Date();
+  const staleCutoff = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
+  const staleStats = { checked: 0, marked_ambiguous: 0, alerts_sent: 0, alerts_failed: 0 };
+
+  // A processing record older than ten minutes may already have reached Telegram.
+  // Move it to a non-retryable state; never resend it automatically.
+  try {
+    const stalePosts = await db(
+      "telegram_channel_posts?select=id,channel_id,attempt_count,last_attempt_at&status=eq.processing&last_attempt_at=lt." +
+      encodeURIComponent(staleCutoff) + "&order=last_attempt_at.asc&limit=50",
+    ) as any[];
+    staleStats.checked = stalePosts.length;
+
+    for (const stalePost of stalePosts) {
+      const changed = await db(
+        "telegram_channel_posts?id=eq." + encodeURIComponent(stalePost.id) +
+        "&status=eq.processing&last_attempt_at=lt." + encodeURIComponent(staleCutoff),
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({
+            status: "ambiguous",
+            error_code: "stale_processing_timeout_ambiguous",
+            updated_at: new Date().toISOString(),
+          }),
+        },
+      ) as any[];
+      if (!changed?.length) continue;
+
+      staleStats.marked_ambiguous += 1;
+      const attempt = Number(stalePost.attempt_count ?? 0);
+      await logAttempt(
+        stalePost.id,
+        stalePost.channel_id,
+        Math.max(1, attempt),
+        "ambiguous",
+        undefined,
+        "stale_processing_timeout_ambiguous",
+      );
+
+      try {
+        const channels = await db(
+          "telegram_managed_channels?select=id,title,added_by_telegram_id&id=eq." +
+          encodeURIComponent(stalePost.channel_id),
+        ) as any[];
+        const channel = channels[0];
+        const ownerId = Number(channel?.added_by_telegram_id);
+        if (!Number.isSafeInteger(ownerId)) throw new Error("invalid_channel_owner");
+        await notifyOwner(ownerId, String(channel?.title ?? "قناة تيليجرام"), stalePost.id, "stale_processing_timeout_ambiguous");
+        staleStats.alerts_sent += 1;
+      } catch (alertError) {
+        staleStats.alerts_failed += 1;
+        // Alert failures are reported in the scheduler summary and logs.
+        // Do not write an unsupported outcome to telegram_channel_publish_logs.
+        console.error("Telegram stale-post owner alert failed", stalePost.id, alertError);
+      }
+    }
+  } catch (error) {
+    console.error("Telegram stale-processing monitor failed", error);
+  }
+
   let due: any[];
   try {
     due = await db(
       "telegram_channel_posts?select=id,channel_id,content,attempt_count,scheduled_at&status=eq.scheduled&scheduled_at=lte." +
-      encodeURIComponent(now) + "&order=scheduled_at.asc&limit=20",
+      encodeURIComponent(now.toISOString()) + "&order=scheduled_at.asc&limit=20",
     ) as any[];
   } catch (error) {
     console.error("Telegram scheduler queue read failed", error);
@@ -167,5 +248,5 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  return json({ ok: true, checked: due.length, results });
+  return json({ ok: true, checked: due.length, stale_processing: staleStats, results });
 });
