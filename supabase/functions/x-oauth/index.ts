@@ -438,10 +438,6 @@ async function handleRequest(req: Request) {
     return json({ error: "manual_only_mode", message: "Automatic X publishing is disabled; use the manual publish action." }, 403);
   }
 
-  if (body.action === "automation_enable_legacy_disabled") {
-    return json({ error: "manual_only_mode", message: "Automatic X publishing is disabled; use the manual publish action." }, 403);
-  }
-
   if (body.action === "automation_pause") {
     const accountId = typeof body.account_id === "string" ? body.account_id : "";
     if (!accountId) return json({ error: "account_id_required" }, 400);
