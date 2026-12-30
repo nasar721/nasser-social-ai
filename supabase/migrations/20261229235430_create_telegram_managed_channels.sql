@@ -1,3 +1,4 @@
+
 create table if not exists public.telegram_managed_channels (
   id uuid primary key default gen_random_uuid(),
   chat_id bigint not null unique,
