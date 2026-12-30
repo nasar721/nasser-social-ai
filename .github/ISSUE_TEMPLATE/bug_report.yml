@@ -1,0 +1,32 @@
+name: تقرير مشكلة
+description: الإبلاغ عن مشكلة في NASSER SOCIAL AI
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: "لا تضع كلمات مرور أو مفاتيح API أو رموز وصول في التقرير."
+  - type: textarea
+    id: summary
+    attributes:
+      label: وصف المشكلة
+      description: ما الذي حدث؟
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: خطوات إعادة المشكلة
+      placeholder: "1. افتح ...\n2. اختر ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: السلوك المتوقع
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: الجهاز والمتصفح أو إصدار التطبيق

@@ -1,0 +1,22 @@
+name: اقتراح ميزة
+description: اقتراح تحسين أو ميزة جديدة
+title: "[Feature]: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: المشكلة أو الحاجة
+      description: ما الحاجة التي ستعالجها الميزة؟
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: الاقتراح
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: البدائل أو الملاحظات
