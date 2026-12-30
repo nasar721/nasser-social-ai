@@ -72,6 +72,54 @@ async function notifyOwner(ownerId: number, channelTitle: string, postId: string
   if (!response.ok || result?.ok !== true) throw new Error("owner_alert_failed");
 }
 
+const OWNER_ALERT_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
+const OWNER_ALERT_MAX_ATTEMPTS = OWNER_ALERT_RETRY_DELAYS_MS.length + 1;
+
+async function deliverOwnerAlert(post: any, attempt: number, expectedCode: string) {
+  const sendingCode = "owner_alert_sending_" + attempt;
+  const claimed = await db(
+    "telegram_channel_posts?id=eq." + encodeURIComponent(post.id) +
+    "&status=eq.ambiguous&error_code=eq." + encodeURIComponent(expectedCode),
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ error_code: sendingCode, last_attempt_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+    },
+  ) as any[];
+  if (!claimed?.length) return "skipped";
+
+  try {
+    const channels = await db(
+      "telegram_managed_channels?select=id,title,added_by_telegram_id&id=eq." + encodeURIComponent(post.channel_id),
+    ) as any[];
+    const channel = channels[0];
+    const ownerId = Number(channel?.added_by_telegram_id);
+    if (!Number.isSafeInteger(ownerId)) throw new Error("invalid_channel_owner");
+    await notifyOwner(ownerId, String(channel?.title ?? "قناة تيليجرام"), post.id, String(post.error_code ?? "ambiguous"));
+    await db("telegram_channel_posts?id=eq." + encodeURIComponent(post.id) + "&status=eq.ambiguous&error_code=eq." + sendingCode, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ error_code: "owner_alert_sent", updated_at: new Date().toISOString() }),
+    });
+    return "sent";
+  } catch (error) {
+    const nextCode = attempt >= OWNER_ALERT_MAX_ATTEMPTS
+      ? "owner_alert_exhausted"
+      : "owner_alert_retry_" + attempt + "_failed";
+    try {
+      await db("telegram_channel_posts?id=eq." + encodeURIComponent(post.id) + "&status=eq.ambiguous&error_code=eq." + sendingCode, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ error_code: nextCode, last_attempt_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+      });
+    } catch (recordError) {
+      console.error("Telegram owner alert retry state update failed", post.id, recordError);
+    }
+    console.error("Telegram stale-post owner alert failed", post.id, error);
+    return "failed";
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!SCHEDULER_SECRET || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !TELEGRAM_BOT_TOKEN) {
@@ -121,25 +169,48 @@ Deno.serve(async (req: Request) => {
         "stale_processing_timeout_ambiguous",
       );
 
-      try {
-        const channels = await db(
-          "telegram_managed_channels?select=id,title,added_by_telegram_id&id=eq." +
-          encodeURIComponent(stalePost.channel_id),
-        ) as any[];
-        const channel = channels[0];
-        const ownerId = Number(channel?.added_by_telegram_id);
-        if (!Number.isSafeInteger(ownerId)) throw new Error("invalid_channel_owner");
-        await notifyOwner(ownerId, String(channel?.title ?? "قناة تيليجرام"), stalePost.id, "stale_processing_timeout_ambiguous");
-        staleStats.alerts_sent += 1;
-      } catch (alertError) {
-        staleStats.alerts_failed += 1;
-        // Alert failures are reported in the scheduler summary and logs.
-        // Do not write an unsupported outcome to telegram_channel_publish_logs.
-        console.error("Telegram stale-post owner alert failed", stalePost.id, alertError);
-      }
+      const alertResult = await deliverOwnerAlert(
+        { ...stalePost, error_code: "stale_processing_timeout_ambiguous" },
+        1,
+        "stale_processing_timeout_ambiguous",
+      );
+      if (alertResult === "sent") staleStats.alerts_sent += 1;
+      else if (alertResult === "failed") staleStats.alerts_failed += 1;
     }
   } catch (error) {
     console.error("Telegram stale-processing monitor failed", error);
+  }
+
+  // Retry owner notifications only; ambiguous posts remain non-publishable.
+  try {
+    const retryPosts = await db(
+      "telegram_channel_posts?select=id,channel_id,error_code,last_attempt_at&status=eq.ambiguous&or=(error_code.like.owner_alert_retry_*,error_code.like.owner_alert_sending_*)&order=last_attempt_at.asc&limit=100",
+    ) as any[];
+    for (const post of retryPosts) {
+      const match = String(post.error_code ?? "").match(/^owner_alert_(retry|sending)_(\d+)(?:_failed)?$/);
+      if (!match) continue;
+      const previousAttempt = Number(match[2]);
+      const lastAttempt = Date.parse(String(post.last_attempt_at ?? ""));
+      if (previousAttempt < 1 || previousAttempt > OWNER_ALERT_MAX_ATTEMPTS || !Number.isFinite(lastAttempt)) continue;
+      if (previousAttempt === OWNER_ALERT_MAX_ATTEMPTS) {
+        if (match[1] === "sending" && now.getTime() - lastAttempt >= 10 * 60_000) {
+          await db("telegram_channel_posts?id=eq." + encodeURIComponent(post.id) + "&status=eq.ambiguous&error_code=eq." + encodeURIComponent(String(post.error_code)), {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({ error_code: "owner_alert_exhausted", updated_at: new Date().toISOString() }),
+          });
+        }
+        continue;
+      }
+      const nextAttempt = previousAttempt + 1;
+      const waitMs = match[1] === "sending" ? 10 * 60_000 : OWNER_ALERT_RETRY_DELAYS_MS[previousAttempt - 1];
+      if (now.getTime() - lastAttempt < waitMs) continue;
+      const retryResult = await deliverOwnerAlert(post, nextAttempt, String(post.error_code));
+      if (retryResult === "sent") staleStats.alerts_sent += 1;
+      else if (retryResult === "failed") staleStats.alerts_failed += 1;
+    }
+  } catch (error) {
+    console.error("Telegram owner alert retry scan failed", error);
   }
 
   let due: any[];
