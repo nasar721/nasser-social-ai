@@ -281,7 +281,7 @@ Deno.serve(async (req: Request) => {
   if (text === "/start" || text === "/help") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /makepost @channel topic لإنشاء مسودة ذكية، /draft @channel text لحفظ مسودة، /drafts لعرض المسودات، /approve UUID لاعتماد مسودة، /reject UUID لرفضها، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
+      text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /makepost @channel topic لإنشاء مسودة ذكية، /draft @channel text لحفظ مسودة، /drafts لعرض المسودات، /approve UUID لاعتماد مسودة، /reject UUID لرفضها، /autopublish @channel on|off للتحكم بالنشر التلقائي، /schedule UUID ISO-time للجدولة، /cancelpost UUID للإلغاء، /postlogs لسجل المحاولات، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
     });
     return json({ ok: true });
   }
@@ -518,6 +518,112 @@ Deno.serve(async (req: Request) => {
     } catch (error) {
       console.error("Telegram draft review failed", error);
       await telegram("sendMessage", { chat_id: chatId, text: "تعذر تحديث حالة المسودة." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/schedule") {
+    const id = commandParts[1] ?? "";
+    const iso = commandParts[2] ?? "";
+    const validId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+    const hasOffset = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(iso);
+    const scheduledAt = new Date(iso);
+    if (!validId || !hasOffset || !Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() + 60000) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /schedule UUID 2026-12-31T09:00:00+03:00\nيجب أن يتضمن الوقت المنطقة الزمنية وأن يكون بعد دقيقة على الأقل." });
+      return json({ ok: true });
+    }
+    try {
+      const posts = await telegramDb("telegram_channel_posts?select=id,channel_id,status&id=eq." + id + "&created_by_telegram_id=eq." + fromId) as any[];
+      const post = posts[0];
+      if (!post || post.status !== "approved") {
+        await telegram("sendMessage", { chat_id: chatId, text: "لا يمكن جدولة هذه المسودة؛ يجب أن تكون معتمدة أولاً." });
+        return json({ ok: true });
+      }
+      const channels = await telegramDb("telegram_managed_channels?select=id,status,auto_publish_enabled,added_by_telegram_id&id=eq." + post.channel_id) as any[];
+      const channel = channels[0];
+      if (!channel || String(channel.added_by_telegram_id) !== String(fromId) || channel.status !== "active" || channel.auto_publish_enabled !== true) {
+        await telegram("sendMessage", { chat_id: chatId, text: "الجدولة غير متاحة: تحقق من أن القناة نشطة وأن النشر التلقائي مفعّل لها صراحةً." });
+        return json({ ok: true });
+      }
+      const rows = await telegramDb("telegram_channel_posts?id=eq." + id + "&created_by_telegram_id=eq." + fromId + "&status=eq.approved", {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ status: "scheduled", scheduled_at: scheduledAt.toISOString(), updated_at: new Date().toISOString() }),
+      }) as any[];
+      await telegram("sendMessage", { chat_id: chatId, text: rows.length
+        ? "تمت جدولة المنشور. سيبقى في الانتظار حتى موعده، ولن يُرسل إلا إذا ظلت القناة نشطة والنشر التلقائي مفعّلاً."
+        : "تعذر تثبيت الجدولة؛ ربما تغيرت حالة المنشور." });
+    } catch (error) {
+      console.error("Telegram post scheduling failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر جدولة المنشور." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/cancelpost") {
+    const id = commandParts[1] ?? "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /cancelpost UUID" });
+      return json({ ok: true });
+    }
+    try {
+      const rows = await telegramDb("telegram_channel_posts?id=eq." + id + "&created_by_telegram_id=eq." + fromId + "&status=in.(draft,approved,scheduled)", {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ status: "cancelled", updated_at: new Date().toISOString() }),
+      }) as any[];
+      await telegram("sendMessage", { chat_id: chatId, text: rows.length
+        ? "تم إلغاء المنشور؛ لن تتم معالجته بواسطة المجدول."
+        : "المنشور غير موجود أو بدأ معالجته بالفعل." });
+    } catch (error) {
+      console.error("Telegram post cancellation failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر إلغاء المنشور." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/postlogs") {
+    try {
+      const channels = await telegramDb("telegram_managed_channels?select=id,title,username&added_by_telegram_id=eq." + fromId) as any[];
+      const ids = channels.map((item: any) => item.id);
+      if (!ids.length) {
+        await telegram("sendMessage", { chat_id: chatId, text: "لا توجد قنوات مسجلة." });
+        return json({ ok: true });
+      }
+      const logs = await telegramDb("telegram_channel_publish_logs?select=id,post_id,channel_id,outcome,error_code,telegram_message_id,created_at&channel_id=in.(" + ids.join(",") + ")&order=created_at.desc&limit=20") as any[];
+      const channelMap = new Map(channels.map((item: any) => [item.id, item]));
+      const lines = logs.map((item: any) => {
+        const channel = channelMap.get(item.channel_id) as any;
+        return "• " + (channel?.title ?? "قناة") + " — " + item.outcome + "\nالمسودة: " + item.post_id + (item.error_code ? "\nالسبب: " + item.error_code : "") + (item.telegram_message_id ? "\nمعرّف رسالة Telegram: " + item.telegram_message_id : "") + "\n" + item.created_at;
+      });
+      await sendGithubText(chatId, lines.length ? "سجل محاولات النشر (آخر 20):\n\n" + lines.join("\n\n") : "لا توجد محاولات نشر مسجلة.");
+    } catch (error) {
+      console.error("Telegram publish logs read failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر قراءة سجل النشر." });
+    }
+    return json({ ok: true });
+  }
+
+  if (command === "/autopublish") {
+    const args = text.slice(commandParts[0].length).trim().split(/\s+/);
+    const usernames = extractChannelUsernames(args[0] ?? "");
+    const mode = (args[1] ?? "").toLowerCase();
+    if (usernames.length !== 1 || !["on", "off"].includes(mode)) {
+      await telegram("sendMessage", { chat_id: chatId, text: "استخدم: /autopublish @channel on أو /autopublish @channel off\nتنبيه: تشغيله يسمح للمجدول بإرسال المنشورات المعتمدة والمجدولة عند حلول موعدها." });
+      return json({ ok: true });
+    }
+    try {
+      const rows = await telegramDb("telegram_managed_channels?username=eq." + encodeURIComponent(usernames[0]) + "&added_by_telegram_id=eq." + fromId, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ auto_publish_enabled: mode === "on", updated_at: new Date().toISOString() }),
+      }) as any[];
+      await telegram("sendMessage", { chat_id: chatId, text: rows.length
+        ? (mode === "on" ? "تم تفعيل النشر التلقائي لهذه القناة. لن ينشر المجدول إلا المنشورات المعتمدة والمجدولة." : "تم إيقاف النشر التلقائي لهذه القناة.")
+        : "القناة غير مسجلة ضمن قنواتك." });
+    } catch (error) {
+      console.error("Telegram auto publish setting failed", error);
+      await telegram("sendMessage", { chat_id: chatId, text: "تعذر تغيير إعداد النشر التلقائي." });
     }
     return json({ ok: true });
   }

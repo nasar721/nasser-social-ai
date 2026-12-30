@@ -15,3 +15,6 @@ verify_jwt = true
 
 [functions.telegram-bot]
 verify_jwt = false
+
+[functions.telegram-scheduler]
+verify_jwt = false
