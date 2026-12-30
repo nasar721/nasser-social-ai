@@ -135,6 +135,22 @@ begin
 end;
 $function$;
 
+-- Ensure the reconciliation job exists even when this migration is applied independently.
+do $schedule$
+begin
+  if not exists (
+    select 1 from cron.job
+    where jobname = 'nasser-meta-adkar-reconcile-every-5-min'
+  ) then
+    perform cron.schedule(
+      'nasser-meta-adkar-reconcile-every-5-min',
+      '*/5 * * * *',
+      'select private.reconcile_meta_adkar_publish_results();'
+    );
+  end if;
+end;
+$schedule$;
+
 -- Keep both SECURITY DEFINER functions inaccessible to client-facing roles.
 revoke all on function private.try_parse_jsonb(text) from public, anon, authenticated;
 revoke all on function private.reconcile_meta_adkar_publish_results() from public, anon, authenticated;
