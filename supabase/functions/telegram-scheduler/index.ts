@@ -306,30 +306,73 @@ Deno.serve(async (req: Request) => {
         continue;
       }
 
-      const messageId = Number(telegramResult?.result?.message_id);
+      const rawMessageId = Number(telegramResult?.result?.message_id);
+      const messageId = Number.isSafeInteger(rawMessageId) && rawMessageId > 0 ? rawMessageId : null;
       try {
-        await db("telegram_channel_posts?id=eq." + encodeURIComponent(post.id) + "&status=eq.processing", {
-          method: "PATCH",
-          headers: { Prefer: "return=minimal" },
-          body: JSON.stringify({
-            status: "published",
-            published_at: new Date().toISOString(),
-            telegram_message_id: Number.isSafeInteger(messageId) ? messageId : null,
-            error_code: null,
-            updated_at: new Date().toISOString(),
-          }),
-        });
-        await logAttempt(post.id, post.channel_id, attempt, "published", Number.isSafeInteger(messageId) ? messageId : undefined);
-        results.push({ post_id: post.id, outcome: "published" });
-      } catch {
-        // Telegram accepted the post; keep it non-retryable and report ambiguity.
-        try {
-          await db("telegram_channel_posts?id=eq." + encodeURIComponent(post.id) + "&status=eq.processing", {
+        // A slow Telegram response can race the stale-processing monitor. Reconcile
+        // both processing and ambiguous states after Telegram has positively accepted
+        // the message; never send the message again as part of this recovery.
+        const persisted = await db(
+          "telegram_channel_posts?id=eq." + encodeURIComponent(post.id) +
+          "&status=in.(processing,ambiguous)&attempt_count=eq." + attempt,
+          {
             method: "PATCH",
-            headers: { Prefer: "return=minimal" },
-            body: JSON.stringify({ status: "ambiguous", error_code: "publish_record_update_failed", updated_at: new Date().toISOString() }),
-          });
-        } catch { /* Leave processing locked rather than risk a duplicate. */ }
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify({
+              status: "published",
+              published_at: new Date().toISOString(),
+              telegram_message_id: messageId,
+              error_code: null,
+              updated_at: new Date().toISOString(),
+            }),
+          },
+        ) as any[];
+        if (!persisted?.length) throw new Error("publish_state_conflict_after_telegram_accept");
+
+        // Update the existing attempt log rather than leaving a stale ambiguous row.
+        // If no matching log exists, create the definitive published record.
+        try {
+          const updatedLogs = await db(
+            "telegram_channel_publish_logs?post_id=eq." + encodeURIComponent(post.id) +
+            "&attempt_number=eq." + attempt + "&outcome=in.(claimed,ambiguous)",
+            {
+              method: "PATCH",
+              headers: { Prefer: "return=representation" },
+              body: JSON.stringify({
+                outcome: "published",
+                telegram_message_id: messageId,
+                error_code: null,
+              }),
+            },
+          ) as any[];
+          if (!updatedLogs?.length) {
+            await logAttempt(post.id, post.channel_id, attempt, "published", messageId ?? undefined);
+          }
+        } catch (logError) {
+          // The post is already confirmed as published. A log failure must not
+          // change its status or cause a second Telegram send.
+          console.error("Telegram publish audit-log update failed", post.id, logError);
+        }
+        results.push({ post_id: post.id, outcome: "published" });
+      } catch (recordError) {
+        // Telegram accepted the post. Keep it non-retryable even if persistence
+        // fails or the stale monitor changed its state during the request.
+        try {
+          await db(
+            "telegram_channel_posts?id=eq." + encodeURIComponent(post.id) +
+            "&status=in.(processing,ambiguous)&attempt_count=eq." + attempt,
+            {
+              method: "PATCH",
+              headers: { Prefer: "return=minimal" },
+              body: JSON.stringify({
+                status: "ambiguous",
+                error_code: "publish_record_update_failed",
+                updated_at: new Date().toISOString(),
+              }),
+            },
+          );
+        } catch { /* Leave the existing lock/state untouched rather than risk a duplicate. */ }
+        console.error("Telegram accepted post but publish state could not be confirmed", post.id, recordError);
         results.push({ post_id: post.id, outcome: "ambiguous_recording_failure" });
       }
     } catch (error) {
