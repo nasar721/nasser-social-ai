@@ -79,7 +79,25 @@ async function completeAI(systemPrompt: string, userPrompt: string, maxTokens = 
       ],
     }),
   });
-  if (!response.ok) throw new Error("ai_provider_error");
+  if (!response.ok) {
+    const requestId = response.headers.get("x-request-id") ?? undefined;
+    let providerCode = "unknown";
+    let providerType = "unknown";
+    try {
+      const errorBody = await response.json();
+      providerCode = String(errorBody?.error?.code ?? errorBody?.error?.type ?? "unknown").slice(0, 80);
+      providerType = String(errorBody?.error?.type ?? "unknown").slice(0, 80);
+    } catch {
+      // Do not log or expose raw provider response bodies.
+    }
+    console.error("OpenAI request failed", {
+      status: response.status,
+      code: providerCode,
+      type: providerType,
+      request_id: requestId,
+    });
+    throw new Error(`ai_provider_error:${response.status}:${providerCode}`);
+  }
   const result = await response.json();
   const answer = result?.choices?.[0]?.message?.content?.trim();
   if (!answer) throw new Error("empty_ai_response");
@@ -457,8 +475,23 @@ Deno.serve(async (req: Request) => {
       const draft = rows[0];
       await sendGithubText(chatId, "تم حفظ مسودة جديدة للقناة " + channel.title + " (@" + channel.username + ").\nالحالة: مسودة للمراجعة فقط — لم يتم النشر.\nرقم المسودة: " + draft.id + "\n\n" + content + "\n\nللاعتماد: /approve " + draft.id + "\nللرفض: /reject " + draft.id);
     } catch (error) {
-      console.error("Telegram channel draft creation failed", error);
-      await telegram("sendMessage", { chat_id: chatId, text: "تعذر حفظ المسودة. تحقق من تطبيق تحديث قاعدة البيانات ثم حاول مجدداً." });
+      const reason = error instanceof Error ? error.message : "unknown_error";
+      console.error("Telegram channel draft creation failed", reason);
+      let userMessage = "تعذر إنشاء المسودة الذكية الآن. يمكنك استخدام /draft لحفظ نص يدوي.";
+      if (reason.startsWith("ai_provider_error:401:")) {
+        userMessage = "رفض مزوّد الذكاء الاصطناعي مفتاح API (401). يلزم تصحيح OPENAI_API_KEY في أسرار Supabase؛ لم تتأثر قاعدة البيانات.";
+      } else if (reason.startsWith("ai_provider_error:429:")) {
+        userMessage = "وصل مزوّد الذكاء الاصطناعي إلى حد الاستخدام أو معدل الطلبات (429). تحقق من حدود الاستخدام ثم أعد المحاولة؛ الحفظ اليدوي متاح.";
+      } else if (reason.startsWith("ai_provider_error:400:")) {
+        userMessage = "رفض مزوّد الذكاء الاصطناعي إعداد الطلب أو اسم النموذج (400). راجع OPENAI_MODEL وإعدادات الطلب؛ الحفظ اليدوي متاح.";
+      } else if (reason.startsWith("ai_provider_error:")) {
+        userMessage = "تعذر الاتصال بمزوّد الذكاء الاصطناعي (HTTP " + (reason.split(":")[1] || "غير معروف") + "). راجع سجل Edge Function؛ الحفظ اليدوي متاح.";
+      } else if (reason === "empty_ai_response") {
+        userMessage = "أعاد مزوّد الذكاء الاصطناعي نتيجة فارغة. أعد صياغة الموضوع وحاول مجدداً.";
+      } else if (reason === "telegram_channel_storage_error" || reason === "telegram_channel_storage_unavailable") {
+        userMessage = "تعذر حفظ المسودة في قاعدة البيانات. تحقق من اتصال التخزين وصلاحياته.";
+      }
+      await telegram("sendMessage", { chat_id: chatId, text: userMessage });
     }
     return json({ ok: true });
   }
