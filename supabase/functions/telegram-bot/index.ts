@@ -11,9 +11,52 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 
-async function sendGithubText(chatId: number | string, value: string) {
-  const chunks = value.match(/[\s\S]{1,3900}/g) ?? ["لا توجد نتائج."];
-  for (const chunk of chunks) await telegram("sendMessage", { chat_id: chatId, text: chunk });
+async function sendGithubText(chatId: number | string, value: string, replyMarkup?: Record<string, unknown>) {
+  const chunks = value.match(/[\\s\\S]{1,3500}/g) ?? ["لا توجد نتائج."];
+  for (let index = 0; index < chunks.length; index++) {
+    await telegram("sendMessage", {
+      chat_id: chatId,
+      text: chunks[index],
+      ...(index === chunks.length - 1 && replyMarkup ? { reply_markup: replyMarkup } : {}),
+    });
+  }
+}
+
+function mainPanelMarkup() {
+  return {
+    inline_keyboard: [
+      [{ text: "📣 القنوات", callback_data: "panel:channels" }, { text: "📝 المسودات", callback_data: "panel:drafts" }],
+      [{ text: "📊 سجل النشر", callback_data: "panel:postlogs" }, { text: "✍️ إنشاء منشور", callback_data: "panel:compose" }],
+      [{ text: "🧭 حالة البوت", callback_data: "panel:status" }, { text: "🐙 GitHub", callback_data: "panel:github" }],
+      [{ text: "❔ المساعدة", callback_data: "panel:help" }],
+    ],
+  };
+}
+
+function githubPanelMarkup() {
+  return {
+    inline_keyboard: [
+      [{ text: "المستودعات", callback_data: "panel:repos" }, { text: "طلبات السحب", callback_data: "panel:prs" }],
+      [{ text: "المشكلات", callback_data: "panel:issues" }, { text: "الفروع", callback_data: "panel:branches" }],
+      [{ text: "الالتزامات", callback_data: "panel:commits" }, { text: "GitHub Actions", callback_data: "panel:runs" }],
+      [{ text: "⬅️ القائمة الرئيسية", callback_data: "panel:home" }],
+    ],
+  };
+}
+
+const backToPanelMarkup = {
+  inline_keyboard: [[{ text: "⬅️ العودة إلى لوحة التحكم", callback_data: "panel:home" }]],
+};
+
+async function editPanelMessage(callback: any, text: string, replyMarkup: Record<string, unknown>) {
+  const chatId = callback.message?.chat?.id;
+  const messageId = callback.message?.message_id;
+  if (!chatId || !messageId) return;
+  try {
+    await telegram("editMessageText", { chat_id: chatId, message_id: messageId, text, reply_markup: replyMarkup });
+  } catch {
+    await telegram("sendMessage", { chat_id: chatId, text, reply_markup: replyMarkup });
+  }
 }
 
 function githubCommandRepo(parts: string[]) {
@@ -266,13 +309,98 @@ Deno.serve(async (req: Request) => {
       await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "غير مصرح بهذا الإجراء.", show_alert: true });
       return json({ ok: true, ignored: true });
     }
-    if (!/^panel:(repos|prs|issues|branches|commits|runs|help)$/.test(action)) {
+    if (!/^panel:(home|github|channels|drafts|postlogs|compose|status|repos|prs|issues|branches|commits|runs|help)$/.test(action)) {
       await telegram("answerCallbackQuery", { callback_query_id: callback.id, text: "زر غير صالح.", show_alert: true });
       return json({ ok: true, ignored: true });
     }
     await telegram("answerCallbackQuery", { callback_query_id: callback.id });
+    if (action === "panel:home") {
+      await editPanelMessage(callback, "لوحة تحكم NASSER AI\\nاختر الخدمة التي تريدها:", mainPanelMarkup());
+      return json({ ok: true });
+    }
+    if (action === "panel:github") {
+      await editPanelMessage(callback, "إدارة GitHub — وضع القراءة فقط. اختر القسم:", githubPanelMarkup());
+      return json({ ok: true });
+    }
+    if (action === "panel:channels") {
+      try {
+        const rows = await telegramDb("telegram_managed_channels?select=title,username,category,status,auto_publish_enabled,can_post_messages&added_by_telegram_id=eq." + callbackUserId + "&order=title.asc") as any[];
+        const lines = rows.slice(0, 12).map((row: any, index: number) =>
+          (index + 1) + ". " + row.title + " — " + (row.username ? "@" + row.username : "قناة خاصة") +
+          "\\nالتصنيف: " + (row.category ?? "غير مصنف") +
+          " | الحالة: " + (row.status === "active" ? "نشطة" : "متوقفة") +
+          " | النشر التلقائي: " + (row.auto_publish_enabled ? "مفعّل" : "متوقف"));
+        const output = lines.length ? "القنوات المرتبطة (" + rows.length + "):\\n\\n" + lines.join("\\n\\n") :
+          "لا توجد قنوات مرتبطة بعد. استخدم /addchannels @channel1 @channel2.";
+        await sendGithubText(callbackChatId, output, backToPanelMarkup);
+      } catch {
+        await sendGithubText(callbackChatId, "تعذر تحميل القنوات. تحقق من اتصال قاعدة البيانات.", backToPanelMarkup);
+      }
+      return json({ ok: true });
+    }
+    if (action === "panel:drafts") {
+      try {
+        const rows = await telegramDb("telegram_channel_posts?select=id,channel_id,content,status,created_at&created_by_telegram_id=eq." + callbackUserId + "&status=in.(draft,approved)&order=created_at.desc&limit=10") as any[];
+        if (!rows.length) {
+          await sendGithubText(callbackChatId, "لا توجد مسودات أو منشورات معتمدة بانتظار الجدولة.", backToPanelMarkup);
+          return json({ ok: true });
+        }
+        const channelIds = [...new Set(rows.map((row: any) => row.channel_id))];
+        const channels = await telegramDb("telegram_managed_channels?select=id,title,username&id=in.(" + channelIds.join(",") + ")") as any[];
+        const channelMap = new Map(channels.map((item: any) => [item.id, item]));
+        const lines = rows.map((row: any) => {
+          const channel = channelMap.get(row.channel_id) as any;
+          return "• " + row.id + " — " + (channel?.title ?? "قناة") + " (@" + (channel?.username ?? "غير معروف") + ")" +
+            "\\nالحالة: " + (row.status === "draft" ? "مسودة للمراجعة" : "معتمدة بانتظار الجدولة") +
+            "\\n" + String(row.content ?? "").slice(0, 150);
+        });
+        await sendGithubText(callbackChatId, "آخر المسودات والمنشورات المعتمدة:\\n\\n" + lines.join("\\n\\n") +
+          "\\n\\nللاعتماد أو الرفض استخدم /approve UUID أو /reject UUID.", backToPanelMarkup);
+      } catch {
+        await sendGithubText(callbackChatId, "تعذر تحميل المسودات.", backToPanelMarkup);
+      }
+      return json({ ok: true });
+    }
+    if (action === "panel:postlogs") {
+      try {
+        const channels = await telegramDb("telegram_managed_channels?select=id,title,username&added_by_telegram_id=eq." + callbackUserId) as any[];
+        const ids = channels.map((item: any) => item.id);
+        if (!ids.length) {
+          await sendGithubText(callbackChatId, "لا توجد قنوات مسجلة لعرض سجل النشر.", backToPanelMarkup);
+          return json({ ok: true });
+        }
+        const logs = await telegramDb("telegram_channel_publish_logs?select=id,post_id,channel_id,outcome,error_code,created_at&channel_id=in.(" + ids.join(",") + ")&order=created_at.desc&limit=10") as any[];
+        const channelMap = new Map(channels.map((item: any) => [item.id, item]));
+        const lines = logs.map((item: any) => {
+          const channel = channelMap.get(item.channel_id) as any;
+          return "• " + (channel?.title ?? "قناة") + " — " + item.outcome +
+            (item.error_code ? "\\nالسبب: " + item.error_code : "") + "\\n" + item.created_at;
+        });
+        await sendGithubText(callbackChatId, lines.length ? "آخر محاولات النشر:\\n\\n" + lines.join("\\n\\n") : "لا توجد محاولات نشر مسجلة.", backToPanelMarkup);
+      } catch {
+        await sendGithubText(callbackChatId, "تعذر تحميل سجل النشر.", backToPanelMarkup);
+      }
+      return json({ ok: true });
+    }
+    if (action === "panel:compose") {
+      await sendGithubText(callbackChatId, "لإنشاء منشور ذكي لقناة أرسل الأمر بهذا الشكل:\\n/makepost @channel موضوع المنشور\\n\\nلحفظ نص جاهز يدوياً:\\n/draft @channel نص المنشور\\n\\nسيُحفظ المحتوى كمسودة ولن يُنشر دون اعتمادك.", backToPanelMarkup);
+      return json({ ok: true });
+    }
+    if (action === "panel:status") {
+      const configured = [
+        "Telegram token: " + (BOT_TOKEN ? "موجود" : "غير مضبوط"),
+        "Webhook secret: " + (WEBHOOK_SECRET ? "موجود" : "غير مضبوط"),
+        "GitHub read-only: " + (GITHUB_TOKEN ? "مفعّل" : "غير مضبوط"),
+        "Supabase storage: " + (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY ? "مهيأ" : "غير مضبوط"),
+        "AI provider: " + (AI_PROVIDER === "gemini" ? (GEMINI_API_KEY ? "Gemini مهيأ" : "Gemini يحتاج مفتاحاً") :
+          AI_PROVIDER === "openai" ? (OPENAI_API_KEY ? "OpenAI مهيأ" : "OpenAI يحتاج مفتاحاً") : "مزود غير معروف"),
+      ];
+      await sendGithubText(callbackChatId, "حالة إعدادات NASSER AI\\n\\n" + configured.join("\\n") +
+        "\\n\\nهذه قراءة لإعدادات البيئة فقط وليست اختبار اتصال حي لكل خدمة.", backToPanelMarkup);
+      return json({ ok: true });
+    }
     if (action === "panel:help") {
-      await telegram("sendMessage", { chat_id: callbackChatId, text: "أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs، /pr الرقم، /issues، /branches، /commits، /runs، /checks الرقم. استخدم /panel لفتح لوحة التحكم." });
+      await sendGithubText(callbackChatId, "مساعدة NASSER AI\\n\\n/panel — لوحة التحكم\\n/channels — القنوات\\n/drafts — المسودات\\n/postlogs — سجل النشر\\n/makepost @channel موضوع — إنشاء مسودة\\n/approve UUID — اعتماد مسودة\\n/reject UUID — رفض مسودة\\n/autopublish @channel on|off — التحكم بالنشر\\n\\nأقسام GitHub متاحة من زر GitHub بوضع القراءة فقط.", backToPanelMarkup);
       return json({ ok: true });
     }
     if (!GITHUB_TOKEN) {
@@ -308,7 +436,7 @@ Deno.serve(async (req: Request) => {
         const lines = runs.map((item: any) => `#${item.run_number} ${item.name} — ${item.status}${item.conclusion ? " / " + item.conclusion : ""}\nالفرع: ${item.head_branch}\n${item.html_url}`);
         output = lines.length ? "آخر عمليات GitHub Actions:\n\n" + lines.join("\n\n") : "لا توجد عمليات تشغيل.";
       }
-      await sendGithubText(callbackChatId, output);
+      await sendGithubText(callbackChatId, output, backToPanelMarkup);
     } catch {
       await telegram("sendMessage", { chat_id: callbackChatId, text: "تعذر جلب بيانات GitHub. تحقق من صلاحيات القراءة فقط." });
     }
@@ -329,6 +457,7 @@ Deno.serve(async (req: Request) => {
     await telegram("sendMessage", {
       chat_id: chatId,
       text: "مرحباً بك في NASSER AI. أوامر القنوات: /channels لعرض القنوات، /addchannels @channel1 @channel2 لربط عدة قنوات بعد التحقق، /setcategory @channel category لتصنيف القناة، /makepost @channel topic لإنشاء مسودة ذكية، /draft @channel text لحفظ مسودة، /drafts لعرض المسودات، /approve UUID لاعتماد مسودة، /reject UUID لرفضها، /autopublish @channel on|off للتحكم بالنشر التلقائي، /schedule UUID ISO-time للجدولة، /cancelpost UUID للإلغاء، /postlogs لسجل المحاولات، /pausechannel @username، /resumechannel @username. التصنيفات: confessions، humor، wisdom، islamic، tech، general (وتقبل الأسماء العربية). أوامر GitHub للقراءة فقط: /repos، /repo الاسم، /prs [المستودع]، /pr الرقم، /issues [المستودع]، /branches [المستودع]، /commits [المستودع]، /runs [المستودع]، /checks الرقم. استخدم /panel لفتح لوحة التحكم، كما يمكنك إرسال سؤالك للذكاء الاصطناعي.",
+      reply_markup: mainPanelMarkup(),
     });
     return json({ ok: true });
   }
@@ -336,15 +465,8 @@ Deno.serve(async (req: Request) => {
   if (text === "/panel") {
     await telegram("sendMessage", {
       chat_id: chatId,
-      text: "لوحة تحكم NASSER AI — اختر قسماً للعرض (قراءة فقط):",
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: "المستودعات", callback_data: "panel:repos" }, { text: "طلبات السحب", callback_data: "panel:prs" }],
-          [{ text: "المشكلات", callback_data: "panel:issues" }, { text: "الفروع", callback_data: "panel:branches" }],
-          [{ text: "آخر الالتزامات", callback_data: "panel:commits" }, { text: "GitHub Actions", callback_data: "panel:runs" }],
-          [{ text: "المساعدة", callback_data: "panel:help" }],
-        ],
-      },
+      text: "لوحة تحكم NASSER AI\\nاختر الخدمة التي تريدها:",
+      reply_markup: mainPanelMarkup(),
     });
     return json({ ok: true });
   }
