@@ -1,5 +1,6 @@
 const CACHE_NAME = "nasser-social-ai-shell-v1";
 const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icons/nasser-icon.svg"];
+const STATIC_DESTINATIONS = new Set(["script", "style", "font", "image"]);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -25,7 +26,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Never cache authentication, database, Edge Function, or API responses.
-  if (/\/(auth|rest\/v1|functions\/v1|storage\/v1)(\/|$)/i.test(url.pathname)) return;
+  if (/\\/(auth|rest\\/v1|functions\\/v1|storage\\/v1)(\\/|$)/i.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
     event.respondWith(
@@ -37,9 +38,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Cache only same-origin application assets, never data/API responses.
+  if (STATIC_DESTINATIONS.has(request.destination)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok && response.type === "basic") {
+        await cache.put(request, response.clone());
+      }
+      return response;
+    })());
+    return;
+  }
+
   if (APP_SHELL.includes(url.pathname)) {
-    event.respondWith(
-      caches.match(request).then((cached) => cached || fetch(request))
-    );
+    event.respondWith(caches.match(request).then((cached) => cached || fetch(request)));
   }
 });
