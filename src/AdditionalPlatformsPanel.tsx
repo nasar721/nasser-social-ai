@@ -70,7 +70,7 @@ const platforms: Platform[] = [
     name: '1SIGN',
     purpose: 'الحساب المستهدف في 1SIGN: @nasar721؛ تجهيز ربطه بمنظومة NASSER AI.',
     auth: 'بانتظار اعتماد وصول الشركاء إلى API وإصدار بيانات تطبيق رسمية',
-    portal: 'https://www.sign-sm.com/profile',
+    portal: 'https://sign-sm.com/u/nasar721',
     note: 'تم تسجيل اسم الحساب المستهدف. حالة الاتصال: غير موثّق بعد؛ لا تُدخل كلمة المرور هنا ولا تستخدم جلسة المتصفح. يتطلب الربط الآمن موافقة 1SIGN وتفويضًا رسميًا أو بيانات API معتمدة.',
     icon: Globe2,
   },
