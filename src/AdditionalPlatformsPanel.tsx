@@ -1,4 +1,4 @@
-import React, { useState } from 'react';\nimport { ExternalLink, ShieldCheck, LockKeyhole, Instagram, Youtube, Linkedin, Send, Camera, MessageCircle, Globe2, Share2, Copy } from 'lucide-react';
+import { useState } from 'react';\nimport { ExternalLink, ShieldCheck, LockKeyhole, Instagram, Youtube, Linkedin, Send, Camera, MessageCircle, Globe2, Share2, Copy } from 'lucide-react';
 
 type Platform = {
   name: string;
