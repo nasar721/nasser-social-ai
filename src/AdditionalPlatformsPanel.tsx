@@ -1,4 +1,5 @@
-import { ExternalLink, ShieldCheck, LockKeyhole, Instagram, Youtube, Linkedin, Send, Camera, MessageCircle } from 'lucide-react';
+import { useState } from 'react';
+import { ExternalLink, ShieldCheck, LockKeyhole, Instagram, Youtube, Linkedin, Send, Camera, MessageCircle, Globe2, Share2, Copy } from 'lucide-react';
 
 type Platform = {
   name: string;
@@ -66,17 +67,47 @@ const platforms: Platform[] = [
     note: 'يتطلب تطبيق مطور ومراجعة نطاقات الوصول وفق متطلبات Pinterest.',
     icon: Camera,
   },
+  {
+    name: '1SIGN',
+    purpose: 'الحساب المستهدف في 1SIGN: @nasar721؛ تجهيز ربطه بمنظومة NASSER AI.',
+    auth: 'بانتظار اعتماد وصول الشركاء إلى API وإصدار بيانات تطبيق رسمية',
+    portal: 'https://sign-sm.com/u/nasar721',
+    note: 'تم تسجيل اسم الحساب المستهدف. حالة الاتصال: غير موثّق بعد؛ لا تُدخل كلمة المرور هنا ولا تستخدم جلسة المتصفح. يتطلب الربط الآمن موافقة 1SIGN وتفويضًا رسميًا أو بيانات API معتمدة.',
+    icon: Globe2,
+  },
 ];
 
 export default function AdditionalPlatformsPanel() {
+  const profileUrl = 'https://sign-sm.com/u/nasar721';
+  const [shareState, setShareState] = useState<'idle' | 'shared' | 'copied' | 'error'>('idle');
+
+  const shareProfile = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({ title: '1SIGN - @nasar721', url: profileUrl });
+        setShareState('shared');
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(profileUrl);
+        setShareState('copied');
+        return;
+      }
+      setShareState('error');
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      setShareState('error');
+    }
+  };
+
   return (
     <section className="panel settings-panel" aria-labelledby="additional-platforms-title">
       <div className="panel-head">
         <div>
           <h3 id="additional-platforms-title">الحسابات الاجتماعية الإضافية</h3>
-          <p>تمت إضافة المنصات إلى قائمة التكاملات. حالة كل منصة الآن: بانتظار تهيئة تطبيق المطور والتفويض الرسمي.</p>
+          <p>إدارة المنصات الإضافية ومراجعة حالة التفويض الرسمي لكل حساب.</p>
         </div>
-        <span className="tag">7 منصات</span>
+        <span className="tag">8 منصات</span>
       </div>
 
       <div className="notice">
@@ -100,12 +131,43 @@ export default function AdditionalPlatformsPanel() {
               <p style={{ margin: 0 }}>{platform.purpose}</p>
               <small className="muted">{platform.auth}</small>
               <small>{platform.note}</small>
-              <a className="outline" href={platform.portal} target="_blank" rel="noreferrer">
-                بوابة المطور الرسمية <ExternalLink size={14} />
-              </a>
+              {platform.name === '1SIGN' ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 'auto' }}>
+                  <a className="outline" href={profileUrl} target="_blank" rel="noreferrer">
+                    زيارة الملف الشخصي <ExternalLink size={14} />
+                  </a>
+                  <button className="outline" type="button" onClick={() => { void shareProfile(); }}>
+                    <Share2 size={14} /> مشاركة الحساب
+                  </button>
+                  <button className="outline" type="button" onClick={() => {
+                    if (navigator.clipboard?.writeText) {
+                      void navigator.clipboard.writeText(profileUrl).then(() => setShareState('copied')).catch(() => setShareState('error'));
+                    } else setShareState('error');
+                  }}>
+                    <Copy size={14} /> نسخ الرابط
+                  </button>
+                  {shareState !== 'idle' && (
+                    <small role="status" aria-live="polite" style={{ width: '100%' }}>
+                      {shareState === 'shared' ? 'تم فتح خيارات المشاركة.' : shareState === 'copied' ? 'تم نسخ رابط الحساب.' : 'تعذرت المشاركة أو النسخ في هذا المتصفح.'}
+                    </small>
+                  )}
+                </div>
+              ) : (
+                <a className="outline" href={platform.portal} target="_blank" rel="noreferrer">
+                  بوابة المطور الرسمية <ExternalLink size={14} />
+                </a>
+              )}
             </article>
           );
         })}
+      </div>
+
+      <div className="notice" style={{ marginTop: 14 }}>
+        <Globe2 size={19} />
+        <div>
+          <b>حساب 1SIGN المسجل</b>
+          <span>NASER MANSOOR THABET DHAWRAH · @nasar721 · <a href={profileUrl} target="_blank" rel="noreferrer">sign-sm.com/u/nasar721</a>. هذا رابط عام للملف الشخصي، وليس اتصال API أو تفويضًا للحساب.</span>
+        </div>
       </div>
 
       <div className="notice" style={{ marginTop: 14 }}>
