@@ -1,4 +1,4 @@
-import { ExternalLink, ShieldCheck, LockKeyhole, Instagram, Youtube, Linkedin, Send, Camera, MessageCircle } from 'lucide-react';
+import { ExternalLink, ShieldCheck, LockKeyhole, Instagram, Youtube, Linkedin, Send, Camera, MessageCircle, Globe2 } from 'lucide-react';
 
 type Platform = {
   name: string;
@@ -66,6 +66,14 @@ const platforms: Platform[] = [
     note: 'يتطلب تطبيق مطور ومراجعة نطاقات الوصول وفق متطلبات Pinterest.',
     icon: Camera,
   },
+  {
+    name: '1SIGN',
+    purpose: 'إضافة منصة Sign SM إلى قائمة المنصات المراد تقييم تكاملها وإدارتها.',
+    auth: 'بانتظار توثيق API وآلية OAuth رسمية',
+    portal: 'https://www.sign-sm.com/',
+    note: 'وضع الاستكشاف فقط: لم يتم التحقق من API عامة أو صلاحيات نشر رسمية؛ لذلك لا يوجد ربط حساب أو نشر آلي حتى اعتماد واجهة رسمية.',
+    icon: Globe2,
+  },
 ];
 
 export default function AdditionalPlatformsPanel() {
@@ -76,7 +84,7 @@ export default function AdditionalPlatformsPanel() {
           <h3 id="additional-platforms-title">الحسابات الاجتماعية الإضافية</h3>
           <p>تمت إضافة المنصات إلى قائمة التكاملات. حالة كل منصة الآن: بانتظار تهيئة تطبيق المطور والتفويض الرسمي.</p>
         </div>
-        <span className="tag">7 منصات</span>
+        <span className="tag">8 منصات</span>
       </div>
 
       <div className="notice">
