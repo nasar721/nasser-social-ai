@@ -16,17 +16,22 @@
     "lucide-react": "^0.468.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "@capacitor/android": "^7.4.3",
-    "@capacitor/app": "^7.1.0",
-    "@capacitor/browser": "^7.0.2",
-    "@capacitor/core": "^7.4.3"
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/browser": "^7.0.5",
+    "@capacitor/core": "^7.6.11"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "~5.8.3",
-    "vite": "^6.3.5",
-    "@capacitor/cli": "^7.4.3"
+    "vite": "^7.3.8",
+    "@capacitor/cli": "^7.6.11"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "8.2.3"
+    }
   }
 }
