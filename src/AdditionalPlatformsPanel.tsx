@@ -78,6 +78,28 @@ const platforms: Platform[] = [
 ];
 
 export default function AdditionalPlatformsPanel() {
+  const profileUrl = 'https://sign-sm.com/u/nasar721';
+  const [shareState, setShareState] = useState<'idle' | 'shared' | 'copied' | 'error'>('idle');
+
+  const shareProfile = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({ title: '1SIGN - @nasar721', url: profileUrl });
+        setShareState('shared');
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(profileUrl);
+        setShareState('copied');
+        return;
+      }
+      setShareState('error');
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      setShareState('error');
+    }
+  };
+
   return (
     <section className="panel settings-panel" aria-labelledby="additional-platforms-title">
       <div className="panel-head">
