@@ -9,7 +9,7 @@ on:
       - "vite.config.ts"
       - ".github/workflows/dependency-alignment-validation.yml"
   push:
-    branches: [main]
+    branches: [main, 'fix/dependency-alignment-capacitor7-vite7']
     paths:
       - "package.json"
       - "package-lock.json"
