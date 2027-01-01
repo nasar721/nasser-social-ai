@@ -399,7 +399,7 @@ export function buildSafeDiffProvenanceManifest(input) {
 }
 
 /** Reject altered, incomplete, or source-bearing provenance metadata. */
-export function validateSafeDiffProvenanceManifest(finding, proposal, manifest) {
+export function validateSafeDiffProvenanceManifest(finding, proposal, manifest, expectedRepository) {
   const reject = reason => ({ valid: false, reason });
   if (!finding || !proposal || !manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     return reject('بيانات حزمة الإثبات غير مكتملة.');
@@ -412,6 +412,7 @@ export function validateSafeDiffProvenanceManifest(finding, proposal, manifest) 
     return reject('تحتوي حزمة الإثبات حقولًا غير معتمدة أو حقولًا ناقصة.');
   }
   if (manifest.schemaVersion !== 1 || manifest.validatorVersion !== 'safe-diff-validator-v1' ||
+      (expectedRepository !== undefined && manifest.repository !== expectedRepository) ||
       typeof manifest.repository !== 'string' ||
       !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(manifest.repository) ||
       manifest.commitSha !== proposal.sourceSha || manifest.path !== proposal.path ||
