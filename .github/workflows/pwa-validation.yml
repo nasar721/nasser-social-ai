@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'chore/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/ai-engineer-recommendation-planner']
 
 permissions:
   contents: read
@@ -22,6 +22,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Run AI engineer regression tests
+        run: npm run test:ai-engineer
       - name: Validate PWA shell
         run: npm run test:pwa
       - name: Build application
