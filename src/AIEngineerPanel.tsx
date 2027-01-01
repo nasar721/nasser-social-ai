@@ -179,7 +179,7 @@ export default function AIEngineerPanel() {
       const manifest = buildSafeDiffProvenanceManifest({
         repository: repo.full_name, finding, proposal, generatedAt: new Date().toISOString()
       });
-      const manifestValidation = validateSafeDiffProvenanceManifest(finding, proposal, manifest);
+      const manifestValidation = validateSafeDiffProvenanceManifest(finding, proposal, manifest, repo.full_name);
       if (!manifest || !manifestValidation.valid) {
         setHistoryNotice('تعذر إنشاء حزمة الإثبات: ' + manifestValidation.reason);
         return;
