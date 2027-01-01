@@ -17,3 +17,5 @@ export type Recommendation = {
 export function redactSnippet(line: string): string;
 export function analyzeSource(path: string, source: string): Finding[];
 export function buildRecommendations(findings: Finding[]): Recommendation[];
+
+export function summarizeScan(result: { completed: number; failed: number; omitted: number; truncated: boolean; findings: number }): string;

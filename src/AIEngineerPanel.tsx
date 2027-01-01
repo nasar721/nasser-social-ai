@@ -5,7 +5,7 @@ type RepoInfo = { full_name: string; html_url: string; description: string | nul
 type BranchInfo = { name: string; protected: boolean };
 type PullInfo = { number: number; title: string; html_url: string; draft: boolean; state: string };
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
-import { analyzeSource, buildRecommendations, type Finding } from './lib/ai-engineer-analysis.js';
+import { analyzeSource, buildRecommendations, summarizeScan, type Finding } from './lib/ai-engineer-analysis.js';
 type TreeEntry = { path: string; type: string; size?: number };
 type Architecture = { totalFiles: number; folders: string[]; extensions: { name: string; count: number }[]; keyFiles: string[]; truncated: boolean };
 const API = 'https://api.github.com';
@@ -60,22 +60,28 @@ export default function AIEngineerPanel() {
       const candidates = tree.tree.filter(item => item.type === 'blob' && item.path.startsWith('src/') && /\.(?:ts|tsx|js|jsx)$/.test(item.path) && !/\.(?:test|spec)\./.test(item.path) && (item.size ?? 0) <= 120000).slice(0, 25);
       const scanned: Finding[] = [];
       let completed = 0;
+      let failed = 0;
       for (let offset = 0; offset < candidates.length; offset += 5) {
         const batch = candidates.slice(offset, offset + 5);
         const results = await Promise.all(batch.map(async file => {
-          const url = `https://raw.githubusercontent.com/${repo.full_name}/${branch}/${file.path.split('/').map(encodeURIComponent).join('/')}`;
-          const response = await fetch(url);
-          if (!response.ok) return [];
-          const source = await response.text();
-          if (source.length > 120000) return [];
-          completed += 1;
-          return analyzeSource(file.path, source);
+          try {
+            const url = `https://raw.githubusercontent.com/${repo.full_name}/${branch}/${file.path.split('/').map(encodeURIComponent).join('/')}`;
+            const response = await fetch(url);
+            if (!response.ok) return { findings: [] as Finding[], failed: true };
+            const source = await response.text();
+            if (source.length > 120000) return { findings: [] as Finding[], failed: true };
+            completed += 1;
+            return { findings: analyzeSource(file.path, source), failed: false };
+          } catch {
+            return { findings: [] as Finding[], failed: true };
+          }
         }));
-        scanned.push(...results.flat());
+        scanned.push(...results.flatMap(result => result.findings));
+        failed += results.filter(result => result.failed).length;
       }
       setFindings(scanned);
       const omitted = Math.max(0, tree.tree.filter(item => item.type === 'blob' && item.path.startsWith('src/') && /\.(?:ts|tsx|js|jsx)$/.test(item.path)).length - candidates.length);
-      setScanNote(`فُحص ${completed} ملفًا من مجلد src/؛ ${scanned.length} مؤشرًا للمراجعة.${omitted ? ` لم يُفحص ${omitted} ملفًا بسبب حدود الحجم أو العدد.` : ''}${tree.truncated ? ' أعادت GitHub شجرة ملفات مقتطعة؛ النتائج جزئية.' : ''}`);
+      setScanNote(summarizeScan({ completed, failed, omitted, truncated: Boolean(tree.truncated), findings: scanned.length }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر إكمال التحليل الساكن.'); }
     finally { setScanning(false); }
   }

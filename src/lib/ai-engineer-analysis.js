@@ -38,3 +38,15 @@ export function buildRecommendations(findings) {
     .filter(item => item.count > 0)
     .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
 }
+
+/** @param {{completed:number,failed:number,omitted:number,truncated:boolean,findings:number}} result */
+export function summarizeScan(result) {
+  const parts = [
+    'فُحص ' + result.completed + ' ملفًا من مجلد src/؛ ' + result.findings + ' مؤشرًا للمراجعة.'
+  ];
+  if (result.failed > 0) parts.push('تعذّر جلب أو قراءة ' + result.failed + ' ملفًا؛ النتائج جزئية.');
+  if (result.omitted > 0) parts.push('لم يُفحص ' + result.omitted + ' ملفًا بسبب حدود الحجم أو العدد.');
+  if (result.truncated) parts.push('أعادت GitHub شجرة ملفات مقتطعة؛ النتائج جزئية.');
+  if (result.completed === 0 && result.failed > 0) parts.push('لم تكتمل قراءة أي ملف؛ لا تعتبر غياب المؤشرات نتيجة نظيفة.');
+  return parts.join(' ');
+}
