@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'chore/**']
   pull_request:
-    branches: [main, 'feat/ai-engineer-recommendation-planner', 'feat/ai-engineer-tests-and-redaction']
+    branches: [main, 'feat/ai-engineer-recommendation-planner', 'feat/ai-engineer-tests-and-redaction', 'feat/ai-engineer-partial-scan-reporting']
 
 permissions:
   contents: read
