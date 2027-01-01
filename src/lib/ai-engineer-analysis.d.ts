@@ -48,3 +48,11 @@ export type FixPlan = {
   rationale: string; steps: string[]; requiresHumanReview: true; canAutoApply: false;
 };
 export function buildFixPlans(findings: Finding[]): FixPlan[];
+
+export function buildFixReviewId(input: {
+  repository: string; branch: string; commitSha: string;
+  plan: Pick<FixPlan, 'path' | 'line' | 'rule'>;
+}): string;
+export function buildFixReviewSummary(planIds: string[], reviewedIds: string[]): {
+  total: number; reviewed: number; pending: number;
+};
