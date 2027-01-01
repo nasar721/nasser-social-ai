@@ -37,8 +37,8 @@ function buildRecommendations(findings: Finding[]): Recommendation[] {
 }
 function redactSnippet(line: string): string {
   return line
-    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\\s*[:=]\\s*)(['"])[^'"]{4,}\\2/gi, '$1$2[مخفي]$2')
-    .replace(/\\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,})\\b/g, '[محتوى حساس مخفي]')
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\s*[:=]\s*)(['"])[^'"]{4,}\2/gi, '$1$2[مخفي]$2')
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,})\b/g, '[محتوى حساس مخفي]')
     .slice(0, 180);
 }
 function analyzeSource(path: string, source: string): Finding[] {
