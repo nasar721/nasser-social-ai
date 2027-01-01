@@ -9,7 +9,7 @@ test('detects supported indicators with accurate line numbers', () => {
     'console.debug("trace");',
     '// TODO: review this',
     'const safe = 1;'
-  ].join('\n'));
+  ].join(String.fromCharCode(10)));
   assert.deepEqual(findings.map(item => item.rule), [
     'dynamic-code', 'html-injection', 'debug-log', 'todo-marker'
   ]);
@@ -160,7 +160,7 @@ test('creates human-reviewed fix plans for supported indicators without copying 
   const findings = analyzeSource('src/example.ts', [
     'const result = eval(input);',
     'node.innerHTML = value;',
-    'console.log(secret);',
+    'console.debug("trace");',
     '// TODO: finish this'
   ].join('\\n'));
   const plans = buildFixPlans(findings);
