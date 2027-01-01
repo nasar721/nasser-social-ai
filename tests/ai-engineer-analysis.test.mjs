@@ -269,3 +269,24 @@ test('validates only the exact single-line review diff structure', async () => {
   assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.slice(0, -1) + '\n@@ -9,1 +8,0 @@\n-evil();\n' }).valid, false);
   assert.equal(validateSafeDiffProposal({ ...finding, sourceLine: 'console.log("changed");' }, proposal).valid, false);
 });
+
+
+test('revalidates the exact inspected source line from the immutable commit snapshot', async () => {
+  const { buildSafeDiffProposal, validateSafeDiffSourceSnapshot } = await import('../src/lib/ai-engineer-analysis.js');
+  const finding = {
+    path: 'src/example.ts', line: 3, rule: 'debug-log', severity: 'معلومة',
+    snippet: 'console.log("trace");', sourceLine: '  console.log("trace");',
+    sourceSha: 'e'.repeat(40), explanation: 'log'
+  };
+  const proposal = buildSafeDiffProposal(finding);
+  assert.ok(proposal);
+  assert.deepEqual(
+    validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\\nconst b = 2;\\n  console.log("trace");\\n'),
+    { valid: true, reason: '' }
+  );
+  assert.equal(validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\\nconst b = 2;\\n  console.log("changed");\\n').valid, false);
+  assert.equal(validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\\n').valid, false);
+  assert.equal(validateSafeDiffSourceSnapshot(finding, proposal, 'x'.repeat(120001)).valid, false);
+  assert.equal(validateSafeDiffSourceSnapshot({ ...finding, line: 4 }, proposal, 'const a = 1;\\nconst b = 2;\\n  console.log("trace");\\n').valid, false);
+  assert.equal(validateSafeDiffSourceSnapshot(finding, { ...proposal, diff: proposal.diff + '+unexpected\\n' }, 'const a = 1;\\nconst b = 2;\\n  console.log("trace");\\n').valid, false);
+});
