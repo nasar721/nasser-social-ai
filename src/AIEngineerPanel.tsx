@@ -5,7 +5,7 @@ type RepoInfo = { full_name: string; html_url: string; description: string | nul
 type BranchInfo = { name: string; protected: boolean };
 type PullInfo = { number: number; title: string; html_url: string; draft: boolean; state: string };
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
-import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, buildFixPlans, buildFixReviewId, buildFixReviewSummary, buildSafeDiffProposal, validateSafeDiffProposal, validateSafeDiffSourceSnapshot, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
+import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, buildFixPlans, buildFixReviewId, buildFixReviewSummary, buildSafeDiffProposal, validateSafeDiffProposal, validateSafeDiffSourceSnapshot, buildSafeDiffProvenanceManifest, validateSafeDiffProvenanceManifest, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
 type TreeEntry = { path: string; type: string; size?: number };
 type Architecture = { totalFiles: number; folders: string[]; extensions: { name: string; count: number }[]; keyFiles: string[]; truncated: boolean };
 const API = 'https://api.github.com';
@@ -176,15 +176,30 @@ export default function AIEngineerPanel() {
       const sourceText = await response.text();
       const snapshot = validateSafeDiffSourceSnapshot(finding, proposal, sourceText);
       if (!snapshot.valid) { setHistoryNotice('تعذر تنزيل المقترح: ' + snapshot.reason); return; }
-      const blob = new Blob([proposal.diff], { type: 'text/x-diff;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'nasser-safe-review-' + proposal.path.split('/').pop() + '-' + proposal.line + '.diff';
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const manifest = buildSafeDiffProvenanceManifest({
+        repository: repo.full_name, finding, proposal, generatedAt: new Date().toISOString()
+      });
+      const manifestValidation = validateSafeDiffProvenanceManifest(finding, proposal, manifest, repo.full_name);
+      if (!manifest || !manifestValidation.valid) {
+        setHistoryNotice('تعذر إنشاء حزمة الإثبات: ' + manifestValidation.reason);
+        return;
+      }
+      const downloads = [
+        { content: proposal.diff, type: 'text/x-diff;charset=utf-8', name: 'nasser-safe-review-' + proposal.path.split('/').pop() + '-' + proposal.line + '.diff' },
+        { content: JSON.stringify(manifest, null, 2), type: 'application/json;charset=utf-8', name: 'nasser-safe-review-' + proposal.path.split('/').pop() + '-' + proposal.line + '.provenance.json' }
+      ];
+      for (const item of downloads) {
+        const blob = new Blob([item.content], { type: item.type });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = item.name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      setHistoryNotice('تم التحقق من نسخة المصدر وإعداد Diff وملف بيانات الإثبات المنفصل.');
     } catch (cause) {
       setHistoryNotice(cause instanceof Error ? cause.message : 'تعذر التحقق من نسخة المصدر قبل التنزيل.');
     } finally {

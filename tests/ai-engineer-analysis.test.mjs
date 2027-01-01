@@ -290,3 +290,40 @@ test('revalidates the exact inspected source line from the immutable commit snap
   assert.equal(validateSafeDiffSourceSnapshot({ ...finding, line: 4 }, proposal, 'const a = 1;\nconst b = 2;\n  console.log("trace");\n').valid, false);
   assert.equal(validateSafeDiffSourceSnapshot(finding, { ...proposal, diff: proposal.diff + '+unexpected\n' }, 'const a = 1;\nconst b = 2;\n  console.log("trace");\n').valid, false);
 });
+
+
+test('creates a source-free provenance manifest for a validated diff', async () => {
+  const { buildSafeDiffProposal, buildSafeDiffProvenanceManifest, validateSafeDiffProvenanceManifest } = await import('../src/lib/ai-engineer-analysis.js');
+  const finding = {
+    path: 'src/example.ts', line: 5, rule: 'debug-log', severity: 'معلومة',
+    snippet: 'console.log("trace");', sourceLine: 'console.log("trace");',
+    sourceSha: 'f'.repeat(40), explanation: 'debug log'
+  };
+  const proposal = buildSafeDiffProposal(finding);
+  const manifest = buildSafeDiffProvenanceManifest({
+    repository: 'nasar721/nasser-social-ai', finding, proposal,
+    generatedAt: '2027-01-02T12:00:00.000Z'
+  });
+  assert.ok(manifest);
+  assert.deepEqual(validateSafeDiffProvenanceManifest(finding, proposal, manifest), { valid: true, reason: '' });
+  assert.equal(JSON.stringify(manifest).includes('sourceLine'), false);
+  assert.equal(JSON.stringify(manifest).includes('console.log'), false);
+  assert.equal(manifest.timestampNote.includes('not a cryptographic proof'), true);
+});
+
+test('rejects provenance manifests with mismatched metadata or injected source fields', async () => {
+  const { buildSafeDiffProposal, buildSafeDiffProvenanceManifest, validateSafeDiffProvenanceManifest } = await import('../src/lib/ai-engineer-analysis.js');
+  const finding = {
+    path: 'src/example.ts', line: 2, rule: 'debug-log', severity: 'معلومة',
+    snippet: 'console.debug("x");', sourceLine: 'console.debug("x");',
+    sourceSha: '1'.repeat(40), explanation: 'debug log'
+  };
+  const proposal = buildSafeDiffProposal(finding);
+  const manifest = buildSafeDiffProvenanceManifest({ repository: 'owner/repo', finding, proposal });
+  assert.ok(manifest);
+  assert.equal(validateSafeDiffProvenanceManifest(finding, proposal, { ...manifest, line: 3 }).valid, false);
+  assert.equal(validateSafeDiffProvenanceManifest(finding, proposal, { ...manifest, repository: 'owner/other' }, 'owner/repo').valid, false);
+  assert.equal(validateSafeDiffProvenanceManifest(finding, proposal, { ...manifest, sourceLine: finding.sourceLine }).valid, false);
+  assert.equal(buildSafeDiffProvenanceManifest({ repository: '../repo', finding, proposal }), null);
+  assert.equal(buildSafeDiffProvenanceManifest({ repository: 'owner/repo', finding, proposal, generatedAt: 'invalid' }), null);
+});

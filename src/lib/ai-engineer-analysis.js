@@ -369,3 +369,62 @@ export function validateSafeDiffSourceSnapshot(finding, proposal, sourceText) {
   }
   return { valid: true, reason: '' };
 }
+
+
+/**
+ * Build a source-free provenance manifest for a validated, review-only diff.
+ * The timestamp records local package creation time; it is not a cryptographic attestation.
+ */
+export function buildSafeDiffProvenanceManifest(input) {
+  if (!input || typeof input.repository !== 'string' ||
+      !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.repository) ||
+      !input.finding || !input.proposal) return null;
+  const structural = validateSafeDiffProposal(input.finding, input.proposal);
+  if (!structural.valid) return null;
+  const generatedAt = input.generatedAt || new Date().toISOString();
+  if (typeof generatedAt !== 'string' || !Number.isFinite(Date.parse(generatedAt)) ||
+      new Date(generatedAt).toISOString() !== generatedAt) return null;
+  return {
+    schemaVersion: 1,
+    validatorVersion: 'safe-diff-validator-v1',
+    repository: input.repository,
+    commitSha: input.proposal.sourceSha,
+    path: input.proposal.path,
+    line: input.proposal.line,
+    rule: input.finding.rule,
+    generatedAt,
+    validation: { structure: 'passed', sourceSnapshot: 'passed' },
+    timestampNote: 'Package creation timestamp only; not a cryptographic proof of source authenticity.'
+  };
+}
+
+/** Reject altered, incomplete, or source-bearing provenance metadata. */
+export function validateSafeDiffProvenanceManifest(finding, proposal, manifest, expectedRepository) {
+  const reject = reason => ({ valid: false, reason });
+  if (!finding || !proposal || !manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    return reject('بيانات حزمة الإثبات غير مكتملة.');
+  }
+  const expectedKeys = [
+    'schemaVersion','validatorVersion','repository','commitSha','path','line','rule',
+    'generatedAt','validation','timestampNote'
+  ].sort();
+  if (Object.keys(manifest).sort().join('|') !== expectedKeys.join('|')) {
+    return reject('تحتوي حزمة الإثبات حقولًا غير معتمدة أو حقولًا ناقصة.');
+  }
+  if (manifest.schemaVersion !== 1 || manifest.validatorVersion !== 'safe-diff-validator-v1' ||
+      (expectedRepository !== undefined && manifest.repository !== expectedRepository) ||
+      typeof manifest.repository !== 'string' ||
+      !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(manifest.repository) ||
+      manifest.commitSha !== proposal.sourceSha || manifest.path !== proposal.path ||
+      manifest.line !== proposal.line || manifest.rule !== finding.rule ||
+      typeof manifest.generatedAt !== 'string' || !Number.isFinite(Date.parse(manifest.generatedAt)) ||
+      new Date(manifest.generatedAt).toISOString() !== manifest.generatedAt ||
+      !manifest.validation || Object.keys(manifest.validation).sort().join('|') !== 'sourceSnapshot|structure' ||
+      manifest.validation.structure !== 'passed' || manifest.validation.sourceSnapshot !== 'passed' ||
+      manifest.timestampNote !== 'Package creation timestamp only; not a cryptographic proof of source authenticity.') {
+    return reject('بيانات حزمة الإثبات لا تطابق المقترح أو نتيجة التحقق.');
+  }
+  const structural = validateSafeDiffProposal(finding, proposal);
+  if (!structural.valid) return structural;
+  return { valid: true, reason: '' };
+}
