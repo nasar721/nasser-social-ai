@@ -109,7 +109,7 @@ function localChatReply(prompt:string):string {
 }
 
 export default function App(){
- const [active,setActive]=useState<string>(()=>{try{const saved=sessionStorage.getItem('nsa_active_page');return saved&&['نظرة عامة','مساعد المحتوى','تحليل المحتوى','منشئ المنشورات','التعليقات والجمهور','التقويم التحريري','التقارير','المكتبة الإسلامية','الذاكرة المركزية','التكاملات','الإعدادات'].includes(saved)?saved:'نظرة عامة';}catch{return 'نظرة عامة';}});
+ const [active,setActive]=useState<string>(()=>{try{const saved=sessionStorage.getItem('nsa_active_page');return saved&&['نظرة عامة','مساعد المحتوى','تحليل المحتوى','منشئ المنشورات','التعليقات والجمهور','التقويم التحريري','التقارير','المكتبة الإسلامية','الذاكرة المركزية','مهندس البرمجيات AI','التكاملات','الإعدادات'].includes(saved)?saved:'نظرة عامة';}catch{return 'نظرة عامة';}});
  const [user,setUser]=useState<User|null>(null); const [authEmail,setAuthEmail]=useState(''); const [authBusy,setAuthBusy]=useState(false); const [cloudState,setCloudState]=useState('جارٍ التحقق من الاتصال السحابي...'); const [aiBusy,setAiBusy]=useState(false);
  const [storageOwner,setStorageOwner]=useState('guest');
  const [sessionReady,setSessionReady]=useState(false);
