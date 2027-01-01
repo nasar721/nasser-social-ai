@@ -2,38 +2,34 @@
 /** @typedef {{path:string,line:number,rule:string,severity:Severity,snippet:string,explanation:string}} Finding */
 /** @typedef {{id:string,priority:'عالية'|'متوسطة'|'منخفضة',title:string,reason:string,action:string,count:number}} Recommendation */
 const rules = [
-  { rule: 'dynamic-code', pattern: /\\beval\\s*\\(/, severity: 'مراجعة', explanation: 'استخدام eval قد ينفذ نصًا كشيفرة؛ تحقق من مصدر المدخلات وضرورة الاستخدام.' },
-  { rule: 'html-injection', pattern: /dangerouslySetInnerHTML|\\.innerHTML\\s*=/, severity: 'مراجعة', explanation: 'تعامل مباشر مع HTML قد يسبب XSS إذا لم يكن المحتوى موثوقًا أو معقمًا.' },
-  { rule: 'debug-log', pattern: /\\bconsole\\.(?:log|debug)\\s*\\(/, severity: 'معلومة', explanation: 'راجع سجل التصحيح قبل الإصدار، وتأكد من عدم طباعة بيانات خاصة.' },
-  { rule: 'todo-marker', pattern: /\\bTODO\\b|\\bFIXME\\b/, severity: 'معلومة', explanation: 'يوجد عنصر عمل مؤجل يحتاج إلى مراجعة بشرية.' }
+  { rule: 'dynamic-code', pattern: /\beval\s*\(/, severity: 'مراجعة', explanation: 'استخدام eval قد ينفذ نصًا كشيفرة؛ تحقق من مصدر المدخلات وضرورة الاستخدام.' },
+  { rule: 'html-injection', pattern: /dangerouslySetInnerHTML|\.innerHTML\s*=/, severity: 'مراجعة', explanation: 'تعامل مباشر مع HTML قد يسبب XSS إذا لم يكن المحتوى موثوقًا أو معقمًا.' },
+  { rule: 'debug-log', pattern: /\bconsole\.(?:log|debug)\s*\(/, severity: 'معلومة', explanation: 'راجع سجل التصحيح قبل الإصدار، وتأكد من عدم طباعة بيانات خاصة.' },
+  { rule: 'todo-marker', pattern: /\bTODO\b|\bFIXME\b/, severity: 'معلومة', explanation: 'يوجد عنصر عمل مؤجل يحتاج إلى مراجعة بشرية.' }
 ];
-
 const recommendationDefinitions = [
   { id: 'dynamic-code', priority: 'عالية', title: 'مراجعة تنفيذ النصوص الديناميكية', reason: 'رُصد استخدام eval؛ قد يؤدي إلى تنفيذ نص غير موثوق إذا وصل إليه مدخل خارجي.', action: 'تتبّع مصدر النص، وأزل eval إن لم تكن هناك ضرورة موثقة، واستخدم تحليلًا أو تحويلًا آمنًا للبيانات.' },
   { id: 'html-injection', priority: 'عالية', title: 'مراجعة نقاط إدخال HTML', reason: 'رُصد تعامل مباشر مع HTML؛ مستوى الخطر يعتمد على مصدر المحتوى وآلية تنقيته.', action: 'فضّل عرض النص كنص عادي، أو استخدم مكتبة تنقية موثوقة مع سياسة سماح محددة واختبارات.' },
   { id: 'debug-log', priority: 'متوسطة', title: 'مراجعة سجلات التصحيح', reason: 'رُصدت استدعاءات console.log أو console.debug.', action: 'تأكد من عدم طباعة رموز أو بيانات مستخدمين، واستخدم نظام logging مضبوطًا لبيئة الإنتاج.' },
   { id: 'todo-marker', priority: 'منخفضة', title: 'فرز عناصر العمل المؤجلة', reason: 'رُصدت علامات TODO أو FIXME في الشيفرة.', action: 'حوّل العناصر المهمة إلى مهام واضحة بمالك وأولوية ومعيار إغلاق.' }
 ];
-
 /** @param {string} line */
 export function redactSnippet(line) {
   return line
-    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\\s*[:=]\\s*)(['"])[^'"]{4,}\\2/gi, '$1$2[مخفي]$2')
-    .replace(/\\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,})\\b/g, '[محتوى حساس مخفي]')
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\s*[:=]\s*)(['"])[^'"]{4,}\2/gi, '$1$2[مخفي]$2')
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,})\b/g, '[محتوى حساس مخفي]')
     .slice(0, 180);
 }
-
 /** @param {string} path @param {string} source @returns {Finding[]} */
 export function analyzeSource(path, source) {
   const findings = [];
-  source.split(/\\r?\\n/).forEach((line, index) => {
+  source.split(/\r?\n/).forEach((line, index) => {
     for (const rule of rules) {
       if (rule.pattern.test(line)) findings.push({ path, line: index + 1, rule: rule.rule, severity: rule.severity, snippet: redactSnippet(line.trim()), explanation: rule.explanation });
     }
   });
   return findings;
 }
-
 /** @param {Finding[]} findings @returns {Recommendation[]} */
 export function buildRecommendations(findings) {
   const priorityOrder = { 'عالية': 0, 'متوسطة': 1, 'منخفضة': 2 };
