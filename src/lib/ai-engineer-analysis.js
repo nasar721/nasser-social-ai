@@ -259,3 +259,36 @@ export function buildFixReviewSummary(planIds, reviewedIds) {
   const reviewed = new Set(reviewedIds.filter(id => known.has(id))).size;
   return { total: planIds.length, reviewed, pending: Math.max(0, planIds.length - reviewed) };
 }
+
+
+/**
+ * Create a downloadable, review-only deletion diff for a standalone, side-effect-free
+ * console statement. The function never edits files or applies the returned diff.
+ * @param {Finding} finding
+ */
+export function buildSafeDiffProposal(finding) {
+  if (finding.rule !== 'debug-log' || !finding.path.startsWith('src/')) return null;
+  if (finding.path.split('/').includes('..') || /[\r\n\0]/.test(finding.path)) return null;
+  const line = finding.snippet;
+  if (!line || line.length >= 180 || /\[(?:مخفي|محتوى حساس مخفي)\]/.test(line)) return null;
+  const statement = /^\s*console\.(?:log|debug)\(\s*(?:(?:'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*"|true|false|null|undefined|\d+(?:\.\d+)?)\s*)?\)\s*;?\s*$/;
+  if (!statement.test(line)) return null;
+  const oldStart = finding.line;
+  const newStart = Math.max(0, oldStart - 1);
+  const diff = [
+    'diff --git a/' + finding.path + ' b/' + finding.path,
+    '--- a/' + finding.path,
+    '+++ b/' + finding.path,
+    '@@ -' + oldStart + ',1 +' + newStart + ',0 @@',
+    '-' + line,
+    ''
+  ].join('\n');
+  return {
+    path: finding.path,
+    line: finding.line,
+    diff,
+    removedLine: line,
+    requiresHumanReview: true,
+    canAutoApply: false
+  };
+}
