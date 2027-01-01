@@ -183,3 +183,20 @@ test('returns no fix plan for unsupported finding rules', async () => {
     snippet: 'private data', explanation: 'unknown'
   }]), []);
 });
+
+test('creates review identities scoped to repository branch commit and finding', async () => {
+  const { buildFixReviewId } = await import('../src/lib/ai-engineer-analysis.js');
+  const plan = { path: 'src/a.ts', line: 12, rule: 'debug-log' };
+  const id = buildFixReviewId({ repository: 'owner/repo', branch: 'main', commitSha: 'abc123', plan });
+  assert.equal(id, 'owner/repo|main|abc123|src/a.ts|12|debug-log');
+  assert.notEqual(buildFixReviewId({ repository: 'owner/repo', branch: 'main', commitSha: 'def456', plan }), id);
+  assert.notEqual(buildFixReviewId({ repository: 'owner/repo', branch: 'develop', commitSha: 'abc123', plan }), id);
+});
+
+test('summarizes only review marks that match current proposal identities', async () => {
+  const { buildFixReviewSummary } = await import('../src/lib/ai-engineer-analysis.js');
+  assert.deepEqual(buildFixReviewSummary(['a', 'b', 'c'], ['a', 'old', 'a']), {
+    total: 3, reviewed: 1, pending: 2
+  });
+  assert.deepEqual(buildFixReviewSummary([], ['stale']), { total: 0, reviewed: 0, pending: 0 });
+});
