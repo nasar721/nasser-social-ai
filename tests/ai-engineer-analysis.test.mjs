@@ -281,12 +281,12 @@ test('revalidates the exact inspected source line from the immutable commit snap
   const proposal = buildSafeDiffProposal(finding);
   assert.ok(proposal);
   assert.deepEqual(
-    validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\\nconst b = 2;\\n  console.log("trace");\\n'),
+    validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\nconst b = 2;\n  console.log("trace");\n'),
     { valid: true, reason: '' }
   );
-  assert.equal(validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\\nconst b = 2;\\n  console.log("changed");\\n').valid, false);
-  assert.equal(validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\\n').valid, false);
+  assert.equal(validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\nconst b = 2;\n  console.log("changed");\n').valid, false);
+  assert.equal(validateSafeDiffSourceSnapshot(finding, proposal, 'const a = 1;\n').valid, false);
   assert.equal(validateSafeDiffSourceSnapshot(finding, proposal, 'x'.repeat(120001)).valid, false);
-  assert.equal(validateSafeDiffSourceSnapshot({ ...finding, line: 4 }, proposal, 'const a = 1;\\nconst b = 2;\\n  console.log("trace");\\n').valid, false);
-  assert.equal(validateSafeDiffSourceSnapshot(finding, { ...proposal, diff: proposal.diff + '+unexpected\\n' }, 'const a = 1;\\nconst b = 2;\\n  console.log("trace");\\n').valid, false);
+  assert.equal(validateSafeDiffSourceSnapshot({ ...finding, line: 4 }, proposal, 'const a = 1;\nconst b = 2;\n  console.log("trace");\n').valid, false);
+  assert.equal(validateSafeDiffSourceSnapshot(finding, { ...proposal, diff: proposal.diff + '+unexpected\n' }, 'const a = 1;\nconst b = 2;\n  console.log("trace");\n').valid, false);
 });
