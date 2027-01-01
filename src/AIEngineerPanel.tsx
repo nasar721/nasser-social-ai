@@ -7,6 +7,7 @@ type PullInfo = { number: number; title: string; html_url: string; draft: boolea
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
 type Finding = { path: string; line: number; rule: string; severity: 'مراجعة' | 'معلومة'; snippet: string; explanation: string };
 type TreeEntry = { path: string; type: string; size?: number };
+type Architecture = { totalFiles: number; folders: string[]; extensions: { name: string; count: number }[]; keyFiles: string[]; truncated: boolean };
 const API = 'https://api.github.com';
 const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
 async function getJson<T>(url: string): Promise<T> {
@@ -45,6 +46,8 @@ export default function AIEngineerPanel() {
   const [latest, setLatest] = useState<CommitInfo | null>(null);
   const [checkedAt, setCheckedAt] = useState('');
   const [findings, setFindings] = useState<Finding[]>([]);
+  const [architecture, setArchitecture] = useState<Architecture | null>(null);
+  const [architectureBusy, setArchitectureBusy] = useState(false);
   async function inspect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = repository.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
@@ -91,6 +94,35 @@ export default function AIEngineerPanel() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر إكمال التحليل الساكن.'); }
     finally { setScanning(false); }
   }
+  async function mapArchitecture() {
+    if (!repo) return;
+    setArchitectureBusy(true); setError(''); setArchitecture(null);
+    try {
+      const branch = encodeURIComponent(repo.default_branch);
+      const tree = await getJson<{ tree: TreeEntry[]; truncated?: boolean }>(`${API}/repos/${repo.full_name}/git/trees/${branch}?recursive=1`);
+      const files = tree.tree.filter(item => item.type === 'blob');
+      const extCounts = new Map<string, number>();
+      const folderCounts = new Map<string, number>();
+      for (const file of files) {
+        const name = file.path.split('/').pop() || file.path;
+        const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : '(بدون امتداد)';
+        extCounts.set(ext, (extCounts.get(ext) || 0) + 1);
+        const folder = file.path.includes('/') ? file.path.split('/')[0] : '(الجذر)';
+        folderCounts.set(folder, (folderCounts.get(folder) || 0) + 1);
+      }
+      const expected = ['README.md','package.json','package-lock.json','pnpm-lock.yaml','yarn.lock','tsconfig.json','vite.config.ts','next.config.js','next.config.ts','Dockerfile','.github/workflows','supabase/config.toml'];
+      const paths = new Set(files.map(file => file.path));
+      const keyFiles = expected.filter(path => paths.has(path) || (path.endsWith('/') && files.some(file => file.path.startsWith(path))));
+      setArchitecture({
+        totalFiles: files.length,
+        folders: [...folderCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,12).map(([name,count])=>`${name} · ${count}`),
+        extensions: [...extCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([name,count])=>({name,count})),
+        keyFiles,
+        truncated: Boolean(tree.truncated)
+      });
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر إنشاء خريطة بنية المستودع.'); }
+    finally { setArchitectureBusy(false); }
+  }
   return <section className="ai-engineer-panel">
     <div className="panel ai-engineer-hero">
       <div className="ai-engineer-heading"><span className="ai-engineer-icon"><GitBranch size={24}/></span><div><h2>مهندس NASSER AI للبرمجيات</h2><p>فحص المستودعات العامة وتحليل ساكن محدود لملفات المصدر.</p></div></div>
@@ -118,6 +150,15 @@ export default function AIEngineerPanel() {
         <div className="panel"><div className="panel-head"><h3><GitPullRequest size={17}/> طلبات السحب المفتوحة</h3></div>{pulls.length ? <ul className="ai-engineer-list">{pulls.map(pull => <li key={pull.number}><a href={pull.html_url} target="_blank" rel="noreferrer">#{pull.number} · {pull.title}</a>{pull.draft && <span className="status">مسودة</span>}</li>)}</ul> : <p className="muted">لا توجد طلبات سحب مفتوحة.</p>}</div>
       </div>
       <div className="panel"><div className="panel-head"><h3><GitCommit size={17}/> آخر commit</h3></div>{latest ? <><a href={latest.html_url} target="_blank" rel="noreferrer"><code>{latest.sha.slice(0, 7)}</code></a><p>{latest.commit.message.split('\n')[0]}</p></> : <p className="muted">لا توجد commits متاحة.</p>}</div>
+      <div className="panel ai-engineer-architecture">
+        <div className="panel-head"><div><h3><GitBranch size={18}/> خريطة بنية المستودع</h3><p>ملخص شجرة الملفات والامتدادات ومؤشرات ملفات الإعداد المعروفة.</p></div><button className="primary" type="button" onClick={mapArchitecture} disabled={architectureBusy}>{architectureBusy ? <RefreshCw size={16} className="spin"/> : <ScanSearch size={16}/>} {architectureBusy ? 'جارٍ تحليل البنية...' : 'حلّل بنية المستودع'}</button></div>
+        {architecture && <>
+          <div className="stats"><article className="stat"><div className="stat-top">إجمالي الملفات</div><strong>{architecture.totalFiles}</strong></article><article className="stat"><div className="stat-top">المجلدات العليا</div><strong>{architecture.folders.length}</strong></article><article className="stat"><div className="stat-top">أنواع الملفات</div><strong>{architecture.extensions.length}</strong></article></div>
+          <div className="ai-engineer-columns"><div><strong>أكثر المجلدات احتواءً على الملفات</strong><ul className="ai-engineer-list">{architecture.folders.map(item=><li key={item}><code>{item}</code></li>)}</ul></div><div><strong>امتدادات الملفات الأكثر شيوعًا</strong><ul className="ai-engineer-list">{architecture.extensions.map(item=><li key={item.name}><code>{item.name}</code><span>{item.count}</span></li>)}</ul></div></div>
+          <div><strong>ملفات وبنى معروفة تم العثور عليها</strong><p className="ai-engineer-scan-note">{architecture.keyFiles.length ? architecture.keyFiles.join(' · ') : 'لم تُعثر على العناصر المعروفة ضمن القائمة المحدودة.'}</p></div>
+          {architecture.truncated && <p className="ai-engineer-scan-note">شجرة GitHub مقتطعة؛ هذا الملخص جزئي.</p>}
+        </>}
+      </div>
       <div className="panel ai-engineer-source-review">
         <div className="panel-head"><div><h3><ScanSearch size={18}/> التحليل الساكن لملفات المصدر</h3><p>مؤشرات أولية فقط وليست تدقيقًا أمنيًا أو حكمًا بوجود ثغرة.</p></div><button className="primary" type="button" onClick={scanSource} disabled={scanning}>{scanning ? <RefreshCw size={16} className="spin"/> : <FileCode2 size={16}/>} {scanning ? 'جارٍ تحليل الملفات...' : 'حلّل ملفات src/'}</button></div>
         <small className="muted">حدود الفحص: أول 25 ملفًا من TypeScript/JavaScript داخل src/، بحد أقصى 120 كيلوبايت للملف. القواعد تبحث عن eval وحقن HTML وسجلات التصحيح وعلامات TODO/FIXME. قد تظهر نتائج إيجابية كاذبة.</small>
@@ -138,12 +179,12 @@ export default function AIEngineerPanel() {
       .ai-engineer-list a{color:inherit;text-decoration:none}.ai-engineer-list a:hover{text-decoration:underline}.ai-engineer-value{font-size:18px!important}
       .ai-engineer-panel .panel-head h3{display:flex;align-items:center;gap:7px}
       .ai-engineer-panel .spin{animation:ai-engineer-spin 1s linear infinite}@keyframes ai-engineer-spin{to{transform:rotate(360deg)}}
-      .ai-engineer-source-review{display:grid;gap:12px}.ai-engineer-source-review .panel-head{align-items:flex-start;gap:12px}.ai-engineer-source-review .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}
+      .ai-engineer-architecture{display:grid;gap:12px}.ai-engineer-architecture .panel-head{align-items:flex-start;gap:12px}.ai-engineer-architecture .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}.ai-engineer-source-review{display:grid;gap:12px}.ai-engineer-source-review .panel-head{align-items:flex-start;gap:12px}.ai-engineer-source-review .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}
       .ai-engineer-scan-note{margin:0;font-size:13px;color:var(--muted,#777)}.ai-engineer-findings{list-style:none;padding:0;margin:0;display:grid;gap:12px}
       .ai-engineer-findings li{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;display:grid;gap:7px;min-width:0}
       .ai-engineer-findings li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-findings p{margin:0;font-size:13px;color:var(--muted,#777)}
       .ai-engineer-snippet{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:var(--text,#333)}.ai-engineer-review{background:rgba(190,35,48,.12);color:#a52a2a}
-      @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}.ai-engineer-source-review .panel-head{flex-direction:column}.ai-engineer-source-review .panel-head button{width:100%}}
+      @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}.ai-engineer-source-review .panel-head,.ai-engineer-architecture .panel-head{flex-direction:column}.ai-engineer-source-review .panel-head button,.ai-engineer-architecture .panel-head button{width:100%}}
     `}</style>
   </section>;
 }
