@@ -221,6 +221,7 @@ test('rejects unsafe, complex, redacted, or unsupported diff candidates', async 
   const base = { path: 'src/example.ts', line: 4, rule: 'debug-log', severity: 'معلومة', explanation: 'log' };
   for (const snippet of [
     'console.log(increment());',
+    'console.log(secret);',
     'console.log("x", value);',
     'console.log([محتوى حساس مخفي]);',
     'console.log("a very long line that cannot be safely reviewed because the available snippet is truncated and does not represent the entire original source line");'
