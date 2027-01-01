@@ -244,5 +244,28 @@ test('diff proposals require exact unredacted source line and a full commit SHA'
   assert.equal(buildSafeDiffProposal({ ...base, sourceSha: 'main' }), null);
   assert.equal(buildSafeDiffProposal({ ...base, sourceLine: "console.log('password=sensitive-value');", snippet: "console.log('password=[مخفي]');" }), null);
   assert.equal(buildSafeDiffProposal({ ...base, snippet: 'console.log("different");' }), null);
-  assert.equal(buildSafeDiffProposal({ ...base, sourceLine: "console.log('password=sensitive-value');", snippet: "console.log('password=[مخفي]');" }), null);
+
+});
+
+
+test('validates only the exact single-line review diff structure', async () => {
+  const { buildSafeDiffProposal, validateSafeDiffProposal } = await import('../src/lib/ai-engineer-analysis.js');
+  const finding = {
+    path: 'src/example.ts', line: 3, rule: 'debug-log', severity: 'معلومة',
+    snippet: 'console.log("trace");', sourceLine: '  console.log("trace");',
+    sourceSha: 'c'.repeat(40), explanation: 'log'
+  };
+  const proposal = buildSafeDiffProposal(finding);
+  assert.ok(proposal);
+  assert.deepEqual(validateSafeDiffProposal(finding, proposal), { valid: true, reason: '' });
+  assert.equal(validateSafeDiffProposal({ ...finding, path: 'src/../secrets.ts' }, proposal).valid, false);
+  assert.equal(validateSafeDiffProposal({ ...finding, path: '/src/example.ts' }, proposal).valid, false);
+  assert.equal(validateSafeDiffProposal({ ...finding, line: 4 }, proposal).valid, false);
+  assert.equal(validateSafeDiffProposal({ ...finding, sourceSha: 'main' }, proposal).valid, false);
+  assert.equal(validateSafeDiffProposal(finding, { ...proposal, sourceSha: 'd'.repeat(40) }).valid, false);
+  assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.replace('@@ -3,1 +2,0 @@', '@@ -4,1 +3,0 @@') }).valid, false);
+  assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.replace('-  console.log', '+  console.log') }).valid, false);
+  assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.replace('--- a/', 'index 123..456 100644\\n--- a/') }).valid, false);
+  assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.replace('\\n\\n', '\\n@@ -9,1 +8,0 @@\\n-evil();\\n\\n') }).valid, false);
+  assert.equal(validateSafeDiffProposal({ ...finding, sourceLine: 'console.log("changed");' }, proposal).valid, false);
 });
