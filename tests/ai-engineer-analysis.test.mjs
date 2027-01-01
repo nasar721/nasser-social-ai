@@ -266,6 +266,6 @@ test('validates only the exact single-line review diff structure', async () => {
   assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.replace('@@ -3,1 +2,0 @@', '@@ -4,1 +3,0 @@') }).valid, false);
   assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.replace('-  console.log', '+  console.log') }).valid, false);
   assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.replace('--- a/', 'index 123..456 100644\n--- a/') }).valid, false);
-  assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.replace('\n\n', '\n@@ -9,1 +8,0 @@\n-evil();\n\n') }).valid, false);
+  assert.equal(validateSafeDiffProposal(finding, { ...proposal, diff: proposal.diff.slice(0, -1) + '\n@@ -9,1 +8,0 @@\n-evil();\n' }).valid, false);
   assert.equal(validateSafeDiffProposal({ ...finding, sourceLine: 'console.log("changed");' }, proposal).valid, false);
 });
