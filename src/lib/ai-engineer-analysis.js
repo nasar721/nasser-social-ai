@@ -190,5 +190,5 @@ export function buildEvidenceReport(input) {
     } else lines.push('Comparison unavailable: ' + safe(data.comparison.reason));
   } else lines.push('No previous comparable scan was available.');
   lines.push('', '## Limitations', '', ...data.limitations.map(item => '- ' + safe(item)), '');
-  return { json: JSON.stringify(data, null, 2), markdown: lines.join('\\n') };
+  return { json: JSON.stringify(data, null, 2), markdown: lines.join('\n') };
 }
