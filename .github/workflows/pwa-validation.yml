@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'chore/**']
   pull_request:
-    branches: [main, 'feat/ai-engineer-recommendation-planner', 'feat/ai-engineer-tests-and-redaction', 'feat/ai-engineer-partial-scan-reporting', 'feat/ai-engineer-scan-history', 'feat/ai-engineer-evidence-export', 'feat/ai-engineer-safe-fix-plans', 'feat/ai-engineer-fix-review-tracking', 'feat/ai-engineer-safe-diff-preview', 'feat/ai-engineer-diff-source-integrity']
+    branches: [main, 'feat/ai-engineer-recommendation-planner', 'feat/ai-engineer-tests-and-redaction', 'feat/ai-engineer-partial-scan-reporting', 'feat/ai-engineer-scan-history', 'feat/ai-engineer-evidence-export', 'feat/ai-engineer-safe-fix-plans', 'feat/ai-engineer-fix-review-tracking', 'feat/ai-engineer-safe-diff-preview', 'feat/ai-engineer-diff-source-integrity', 'feat/ai-engineer-diff-structural-validation']
 
 permissions:
   contents: read
