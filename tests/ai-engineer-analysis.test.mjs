@@ -162,7 +162,7 @@ test('creates human-reviewed fix plans for supported indicators without copying 
     'node.innerHTML = value;',
     'console.debug("trace");',
     '// TODO: finish this'
-  ].join('\\n'));
+  ].join(String.fromCharCode(10)));
   const plans = buildFixPlans(findings);
   assert.equal(plans.length, 4);
   assert.equal(plans[0].rule, 'dynamic-code');
