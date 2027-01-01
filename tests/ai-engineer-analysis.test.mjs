@@ -64,3 +64,54 @@ test('does not imply a clean result when every source fetch failed', () => {
   assert.match(summary, /لم تكتمل قراءة أي ملف/);
   assert.match(summary, /لا تعتبر غياب المؤشرات نتيجة نظيفة/);
 });
+
+
+test('stores only stable finding identities and scan metadata', async () => {
+  const { buildScanRecord } = await import('../src/lib/ai-engineer-analysis.js');
+  const record = buildScanRecord({
+    repository: 'owner/repo', branch: 'main', scannedAt: '2027-01-02T00:00:00.000Z',
+    completed: 2, failed: 0, omitted: 0, truncated: false,
+    findings: [
+      { path: 'src/a.ts', rule: 'debug-log' },
+      { path: 'src/a.ts', rule: 'debug-log' },
+      { path: 'src/b.ts', rule: 'todo-marker' }
+    ]
+  });
+  assert.equal(record.findings, 3);
+  assert.equal(record.findingKeys.length, 2);
+  assert.equal(JSON.stringify(record).includes('snippet'), false);
+  assert.equal(record.complete, true);
+});
+
+test('compares complete scans and detects added, persistent, and removed indicators', async () => {
+  const { buildScanRecord, compareScanRecords } = await import('../src/lib/ai-engineer-analysis.js');
+  const previous = buildScanRecord({
+    repository: 'owner/repo', branch: 'main', scannedAt: '2027-01-01T00:00:00.000Z',
+    completed: 2, failed: 0, omitted: 0, truncated: false,
+    findings: [{ path: 'src/a.ts', rule: 'debug-log' }, { path: 'src/b.ts', rule: 'todo-marker' }]
+  });
+  const current = buildScanRecord({
+    repository: 'owner/repo', branch: 'main', scannedAt: '2027-01-02T00:00:00.000Z',
+    completed: 2, failed: 0, omitted: 0, truncated: false,
+    findings: [{ path: 'src/a.ts', rule: 'debug-log' }, { path: 'src/c.ts', rule: 'dynamic-code' }]
+  });
+  assert.deepEqual(compareScanRecords(current, previous), {
+    comparable: true, reason: '', added: 1, persistent: 1, removed: 1
+  });
+});
+
+test('withholds comparison when either scan is partial or repository/branch differs', async () => {
+  const { buildScanRecord, compareScanRecords } = await import('../src/lib/ai-engineer-analysis.js');
+  const complete = buildScanRecord({
+    repository: 'owner/repo', branch: 'main', scannedAt: '2027-01-01T00:00:00.000Z',
+    completed: 2, failed: 0, omitted: 0, truncated: false, findings: []
+  });
+  const partial = buildScanRecord({
+    repository: 'owner/repo', branch: 'main', scannedAt: '2027-01-02T00:00:00.000Z',
+    completed: 1, failed: 1, omitted: 0, truncated: false, findings: []
+  });
+  assert.equal(compareScanRecords(partial, complete).comparable, false);
+  assert.match(compareScanRecords(partial, complete).reason, /جزئي/);
+  const otherBranch = { ...complete, branch: 'develop' };
+  assert.equal(compareScanRecords(otherBranch, complete).comparable, false);
+});

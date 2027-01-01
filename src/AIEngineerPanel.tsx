@@ -5,10 +5,11 @@ type RepoInfo = { full_name: string; html_url: string; description: string | nul
 type BranchInfo = { name: string; protected: boolean };
 type PullInfo = { number: number; title: string; html_url: string; draft: boolean; state: string };
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
-import { analyzeSource, buildRecommendations, summarizeScan, type Finding } from './lib/ai-engineer-analysis.js';
+import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
 type TreeEntry = { path: string; type: string; size?: number };
 type Architecture = { totalFiles: number; folders: string[]; extensions: { name: string; count: number }[]; keyFiles: string[]; truncated: boolean };
 const API = 'https://api.github.com';
+const SCAN_HISTORY_KEY = 'nasser-ai-engineer-scan-history:v1';
 const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { headers });
@@ -33,6 +34,18 @@ export default function AIEngineerPanel() {
   const [findings, setFindings] = useState<Finding[]>([]);
   const [architecture, setArchitecture] = useState<Architecture | null>(null);
   const [architectureBusy, setArchitectureBusy] = useState(false);
+  const [scanHistory, setScanHistory] = useState<ScanRecord[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SCAN_HISTORY_KEY) || '[]');
+      return Array.isArray(saved) ? saved.filter((item): item is ScanRecord =>
+        item && typeof item.repository === 'string' && typeof item.branch === 'string' &&
+        typeof item.scannedAt === 'string' && Array.isArray(item.findingKeys) &&
+        typeof item.complete === 'boolean'
+      ).slice(0, 10) : [];
+    } catch { return []; }
+  });
+  const [scanComparison, setScanComparison] = useState<ReturnType<typeof compareScanRecords> | null>(null);
+  const [historyNotice, setHistoryNotice] = useState('');
   async function inspect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = repository.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
@@ -53,7 +66,7 @@ export default function AIEngineerPanel() {
   }
   async function scanSource() {
     if (!repo) return;
-    setScanning(true); setError(''); setFindings([]); setScanNote('');
+    setScanning(true); setError(''); setFindings([]); setScanNote(''); setScanComparison(null); setHistoryNotice('');
     try {
       const branch = encodeURIComponent(repo.default_branch);
       const tree = await getJson<{ tree: TreeEntry[]; truncated?: boolean }>(`${API}/repos/${repo.full_name}/git/trees/${branch}?recursive=1`);
@@ -82,8 +95,27 @@ export default function AIEngineerPanel() {
       setFindings(scanned);
       const omitted = Math.max(0, tree.tree.filter(item => item.type === 'blob' && item.path.startsWith('src/') && /\.(?:ts|tsx|js|jsx)$/.test(item.path)).length - candidates.length);
       setScanNote(summarizeScan({ completed, failed, omitted, truncated: Boolean(tree.truncated), findings: scanned.length }));
+      const record = buildScanRecord({
+        repository: repo.full_name,
+        branch: repo.default_branch,
+        scannedAt: new Date().toISOString(),
+        completed, failed, omitted, truncated: Boolean(tree.truncated),
+        findings: scanned.map(item => ({ path: item.path, rule: item.rule }))
+      });
+      const previous = scanHistory.find(item => item.repository === record.repository && item.branch === record.branch);
+      setScanComparison(previous ? compareScanRecords(record, previous) : null);
+      const nextHistory = [record, ...scanHistory].slice(0, 10);
+      setScanHistory(nextHistory);
+      try { localStorage.setItem(SCAN_HISTORY_KEY, JSON.stringify(nextHistory)); }
+      catch { setHistoryNotice('تعذر حفظ السجل على هذا الجهاز؛ سيبقى ظاهرًا حتى إغلاق الجلسة.'); }
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر إكمال التحليل الساكن.'); }
     finally { setScanning(false); }
+  }
+  function clearScanHistory() {
+    setScanHistory([]);
+    setScanComparison(null);
+    try { localStorage.removeItem(SCAN_HISTORY_KEY); setHistoryNotice('مُسح سجل الفحوصات المحفوظ على هذا الجهاز.'); }
+    catch { setHistoryNotice('تعذر مسح السجل من مساحة التخزين المحلية.'); }
   }
   async function mapArchitecture() {
     if (!repo) return;
@@ -164,6 +196,27 @@ export default function AIEngineerPanel() {
         <small className="muted">حدود الفحص: أول 25 ملفًا من TypeScript/JavaScript داخل src/، بحد أقصى 120 كيلوبايت للملف. القواعد تبحث عن eval وحقن HTML وسجلات التصحيح وعلامات TODO/FIXME. قد تظهر نتائج إيجابية كاذبة.</small>
         {scanNote && <p className="ai-engineer-scan-note">{scanNote}</p>}
         {findings.length > 0 ? <ul className="ai-engineer-findings">{findings.map((item, index) => <li key={item.path + item.line + item.rule + index}><div><a href={`https://github.com/${repo.full_name}/blob/${encodeURIComponent(repo.default_branch)}/${item.path}#L${item.line}`} target="_blank" rel="noreferrer"><code>{item.path}:{item.line}</code></a><span className={item.severity === 'مراجعة' ? 'status ai-engineer-review' : 'status'}>{item.severity}</span></div><strong>{item.rule}</strong><p>{item.explanation}</p><code className="ai-engineer-snippet">{item.snippet}</code></li>)}</ul> : scanNote ? <p className="muted">لم تُكتشف مؤشرات ضمن القواعد المحدودة. هذا لا يثبت خلو المشروع من المشكلات.</p> : null}
+        <div className="ai-engineer-history">
+          <div className="panel-head"><div><h4>سجل الفحوصات والمقارنة</h4><p>آخر 10 فحوصات محفوظة على هذا الجهاز، دون مقتطفات شيفرة أو رموز وصول.</p></div><button type="button" className="outline ai-engineer-clear-history" onClick={clearScanHistory} disabled={scanHistory.length === 0}>مسح السجل</button></div>
+          {scanComparison && <div className="ai-engineer-history-comparison">
+            {scanComparison.comparable ? <>
+              <strong>مقارنة الفحص الحالي بالسابق</strong>
+              <div className="stats">
+                <article className="stat"><div className="stat-top">مؤشرات جديدة</div><strong>{scanComparison.added}</strong></article>
+                <article className="stat"><div className="stat-top">مستمرة</div><strong>{scanComparison.persistent}</strong></article>
+                <article className="stat"><div className="stat-top">لم تعد مرصودة</div><strong>{scanComparison.removed}</strong></article>
+              </div>
+              <small className="muted">«لم تعد مرصودة» لا تعني إصلاحًا مؤكدًا؛ يلزم التحقق من التغيير ومراجعته.</small>
+            </> : <p className="ai-engineer-scan-note">{scanComparison.reason}</p>}
+          </div>}
+          {historyNotice && <p className="ai-engineer-scan-note" role="status">{historyNotice}</p>}
+          {scanHistory.filter(item => item.repository === repo.full_name && item.branch === repo.default_branch).length > 0
+            ? <ul className="ai-engineer-history-list">{scanHistory.filter(item => item.repository === repo.full_name && item.branch === repo.default_branch).map((item,index)=><li key={item.scannedAt + index}>
+              <div><strong>{new Date(item.scannedAt).toLocaleString('ar')}</strong><span className={item.complete ? 'status' : 'status ai-engineer-review'}>{item.complete ? 'مكتمل' : 'جزئي'}</span></div>
+              <small>{item.completed} ملف مقروء · {item.findings} مؤشر · {item.failed} فشل · {item.omitted} متروك</small>
+            </li>)}</ul>
+            : <p className="muted">لا يوجد سجل لهذا المستودع والفرع بعد. شغّل التحليل لإضافة أول نتيجة.</p>}
+        </div>
       </div>
     </div>}
     <style>{`
@@ -180,11 +233,11 @@ export default function AIEngineerPanel() {
       .ai-engineer-panel .panel-head h3{display:flex;align-items:center;gap:7px}
       .ai-engineer-panel .spin{animation:ai-engineer-spin 1s linear infinite}@keyframes ai-engineer-spin{to{transform:rotate(360deg)}}
       .ai-engineer-architecture{display:grid;gap:12px}.ai-engineer-architecture .panel-head{align-items:flex-start;gap:12px}.ai-engineer-architecture .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}.ai-engineer-source-review{display:grid;gap:12px}.ai-engineer-source-review .panel-head{align-items:flex-start;gap:12px}.ai-engineer-source-review .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}
-      .ai-engineer-scan-note{margin:0;font-size:13px;color:var(--muted,#777)}.ai-engineer-findings{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+      .ai-engineer-scan-note{margin:0;font-size:13px;color:var(--muted,#777)}.ai-engineer-findings{list-style:none;padding:0;margin:0;display:grid;gap:12px}\n      .ai-engineer-history{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--border,#ddd)}.ai-engineer-history .panel-head{align-items:center}.ai-engineer-history .panel-head h4{margin:0}.ai-engineer-history .panel-head p{margin:4px 0 0;color:var(--muted,#777);font-size:12px}.ai-engineer-history-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}.ai-engineer-history-list li{display:grid;gap:4px;padding:9px 0;border-bottom:1px solid var(--border,#ddd)}.ai-engineer-history-list li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-history-list small{color:var(--muted,#777)}.ai-engineer-history-comparison{display:grid;gap:8px;padding:10px;border-radius:9px;background:rgba(80,110,160,.07)}.ai-engineer-history-comparison .stats{grid-template-columns:repeat(3,minmax(0,1fr))}.ai-engineer-clear-history{white-space:nowrap}
       .ai-engineer-findings li{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;display:grid;gap:7px;min-width:0}
       .ai-engineer-findings li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-findings p{margin:0;font-size:13px;color:var(--muted,#777)}
       .ai-engineer-snippet{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:var(--text,#333)}.ai-engineer-review{background:rgba(190,35,48,.12);color:#a52a2a}
-      @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}.ai-engineer-source-review .panel-head,.ai-engineer-architecture .panel-head{flex-direction:column}.ai-engineer-source-review .panel-head button,.ai-engineer-architecture .panel-head button{width:100%}}
+      @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}.ai-engineer-source-review .panel-head,.ai-engineer-architecture .panel-head{flex-direction:column}.ai-engineer-source-review .panel-head button,.ai-engineer-architecture .panel-head button{width:100%}.ai-engineer-history .panel-head{flex-direction:row}.ai-engineer-history-comparison .stats{grid-template-columns:1fr}}
     `}</style>
   </section>;
 }
