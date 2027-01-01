@@ -192,3 +192,56 @@ export function buildEvidenceReport(input) {
   lines.push('', '## Limitations', '', ...data.limitations.map(item => '- ' + safe(item)), '');
   return { json: JSON.stringify(data, null, 2), markdown: lines.join('\n') };
 }
+
+
+const fixPlanTemplates = {
+  'dynamic-code': {
+    title: 'استبدال تنفيذ النصوص الديناميكية',
+    before: 'تنفيذ نص باعتباره شيفرة باستخدام eval(...)',
+    after: 'تحليل البيانات بصيغة محددة أو استدعاء دالة معروفة دون تنفيذ نص اعتباطي',
+    rationale: 'تنفيذ النصوص قد يحوّل مدخلًا غير موثوق إلى شيفرة قابلة للتشغيل.',
+    steps: ['تتبّع مصدر القيمة التي تصل إلى eval.', 'حدّد صيغة البيانات المطلوبة ونفّذ تحققًا صريحًا لها.', 'استبدل التنفيذ بمحلل بيانات أو منطق محدد واختبر المدخلات غير الصالحة.']
+  },
+  'html-injection': {
+    title: 'عرض المحتوى دون إدخال HTML غير موثوق',
+    before: 'إسناد محتوى إلى innerHTML أو dangerouslySetInnerHTML',
+    after: 'عرض النص عبر textContent أو JSX interpolation؛ وإن كان HTML مطلوبًا فتنقيته بسياسة سماح ضيقة',
+    rationale: 'إدخال HTML مباشرة قد يسمح بتفسير محتوى غير موثوق كعلامات أو تعليمات.',
+    steps: ['حدّد هل المحتوى نص عادي أم HTML مطلوب فعلًا.', 'فضّل textContent أو عرض النص في React.', 'إذا كان HTML ضرورة، استخدم منقّيًا موثوقًا واختبر حالات الإدخال الضارة.']
+  },
+  'debug-log': {
+    title: 'تنظيف سجلات التصحيح',
+    before: 'استدعاء console.log أو console.debug في مسار التطبيق',
+    after: 'إزالة السجل أو استخدام logger مضبوط لا يطبع بيانات حساسة',
+    rationale: 'قد تكشف سجلات التصحيح بيانات خاصة أو تفاصيل تشغيلية عند الإصدار.',
+    steps: ['راجع القيم التي تُمرّر إلى السجل.', 'احذف سجل التصحيح غير الضروري.', 'استخدم logging مضبوطًا مع تنقيح البيانات الحساسة عند الحاجة.']
+  },
+  'todo-marker': {
+    title: 'تحويل علامة العمل المؤجل إلى مهمة واضحة',
+    before: 'تعليق TODO أو FIXME بلا سياق إغلاق واضح',
+    after: 'مهمة محددة بمالك وأولوية ومعيار قبول، ثم إزالة التعليق بعد الإنجاز',
+    rationale: 'علامات العمل المؤجل وحدها لا توضح المسؤولية أو معيار إتمام المهمة.',
+    steps: ['تحقق من أن العمل ما زال مطلوبًا.', 'اكتب مهمة تصف النتيجة المطلوبة ومعيار قبولها.', 'أزل العلامة بعد إتمام العمل ومراجعته.']
+  }
+};
+
+/**
+ * Human-review-only proposals. No source text is copied into the plan and no patch is generated.
+ * @param {Finding[]} findings
+ */
+export function buildFixPlans(findings) {
+  return findings.map((finding, index) => {
+    const template = fixPlanTemplates[finding.rule];
+    if (!template) return null;
+    return {
+      id: finding.path + ':' + finding.line + ':' + finding.rule + ':' + index,
+      path: finding.path,
+      line: finding.line,
+      rule: finding.rule,
+      severity: finding.severity,
+      ...template,
+      requiresHumanReview: true,
+      canAutoApply: false
+    };
+  }).filter(Boolean);
+}
