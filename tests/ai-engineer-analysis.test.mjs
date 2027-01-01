@@ -168,7 +168,7 @@ test('creates human-reviewed fix plans for supported indicators without copying 
   assert.equal(plans[0].rule, 'dynamic-code');
   assert.equal(plans[0].requiresHumanReview, true);
   assert.equal(plans[0].canAutoApply, false);
-  assert.match(plans[0].after, /محلل بيانات/);
+  assert.match(plans[0].after, /تحليل البيانات/);
   assert.match(plans[1].after, /textContent/);
   assert.match(plans[2].after, /logger/);
   assert.match(plans[3].after, /معيار قبول/);
