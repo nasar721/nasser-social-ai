@@ -242,7 +242,7 @@ test('diff proposals require exact unredacted source line and a full commit SHA'
   };
   assert.ok(buildSafeDiffProposal(base));
   assert.equal(buildSafeDiffProposal({ ...base, sourceSha: 'main' }), null);
-  assert.equal(buildSafeDiffProposal({ ...base, sourceLine: 'console.log("different");' }), null);
+  assert.equal(buildSafeDiffProposal({ ...base, sourceLine: "console.log('password=sensitive-value');", snippet: "console.log('password=[مخفي]');" }), null);
   assert.equal(buildSafeDiffProposal({ ...base, snippet: 'console.log("different");' }), null);
   assert.equal(buildSafeDiffProposal({ ...base, sourceLine: 'console.log("password=\\'sensitive-value\\'");', snippet: 'console.log("password=[مخفي]");' }), null);
 });
