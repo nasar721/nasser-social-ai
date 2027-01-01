@@ -200,3 +200,32 @@ test('summarizes only review marks that match current proposal identities', asyn
   });
   assert.deepEqual(buildFixReviewSummary([], ['stale']), { total: 0, reviewed: 0, pending: 0 });
 });
+
+
+test('builds a review-only deletion diff for a simple standalone debug log', async () => {
+  const { buildSafeDiffProposal } = await import('../src/lib/ai-engineer-analysis.js');
+  const proposal = buildSafeDiffProposal({
+    path: 'src/example.ts', line: 8, rule: 'debug-log', severity: 'معلومة',
+    snippet: '  console.debug("trace");', explanation: 'debug log'
+  });
+  assert.ok(proposal);
+  assert.match(proposal.diff, /diff --git a\/src\/example\.ts b\/src\/example\.ts/);
+  assert.match(proposal.diff, /@@ -8,1 \+7,0 @@/);
+  assert.match(proposal.diff, /-  console\.debug/);
+  assert.equal(proposal.requiresHumanReview, true);
+  assert.equal(proposal.canAutoApply, false);
+});
+
+test('rejects unsafe, complex, redacted, or unsupported diff candidates', async () => {
+  const { buildSafeDiffProposal } = await import('../src/lib/ai-engineer-analysis.js');
+  const base = { path: 'src/example.ts', line: 4, rule: 'debug-log', severity: 'معلومة', explanation: 'log' };
+  for (const snippet of [
+    'console.log(increment());',
+    'console.log("x", value);',
+    'console.log([محتوى حساس مخفي]);',
+    'console.log("a very long line that cannot be safely reviewed because the available snippet is truncated and does not represent the entire original source line");'
+  ]) assert.equal(buildSafeDiffProposal({ ...base, snippet }), null);
+  assert.equal(buildSafeDiffProposal({ ...base, path: 'outside/example.ts', snippet: 'console.log("x");' }), null);
+  assert.equal(buildSafeDiffProposal({ ...base, path: 'src/../secrets.txt', snippet: 'console.log("x");' }), null);
+  assert.equal(buildSafeDiffProposal({ ...base, rule: 'dynamic-code', snippet: 'console.log("x");' }), null);
+});
