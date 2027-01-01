@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { GitBranch, GitCommit, GitPullRequest, ExternalLink, RefreshCw, ShieldCheck, Search, AlertCircle } from 'lucide-react';
 
 type RepoInfo = {
@@ -40,9 +40,9 @@ export default function AIEngineerPanel() {
   const [latest, setLatest] = useState<CommitInfo | null>(null);
   const [checkedAt, setCheckedAt] = useState('');
 
-  async function inspect(event: React.FormEvent<HTMLFormElement>) {
+  async function inspect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = repository.trim().replace(/^https?:\\/\\/(www\\.)?github\\.com\\//i, '').replace(/\\.git$/i, '').replace(/\\/$/, '');
+    const value = repository.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
     const parts = value.split('/');
     if (parts.length !== 2 || !parts.every(part => /^[A-Za-z0-9_.-]{1,100}$/.test(part))) {
       setError('أدخل اسم المستودع بصيغة owner/repository أو رابط GitHub عام.');
@@ -96,7 +96,7 @@ export default function AIEngineerPanel() {
         <div className="panel"><div className="panel-head"><h3><GitBranch size={17}/> الفروع</h3></div>{branches.length ? <ul className="ai-engineer-list">{branches.map(branch => <li key={branch.name}><code>{branch.name}</code>{branch.protected && <span className="status">محمي</span>}</li>)}</ul> : <p className="muted">لم تُرجع GitHub فروعًا.</p>}</div>
         <div className="panel"><div className="panel-head"><h3><GitPullRequest size={17}/> طلبات السحب المفتوحة</h3></div>{pulls.length ? <ul className="ai-engineer-list">{pulls.map(pull => <li key={pull.number}><a href={pull.html_url} target="_blank" rel="noreferrer">#{pull.number} · {pull.title}</a>{pull.draft && <span className="status">مسودة</span>}</li>)}</ul> : <p className="muted">لا توجد طلبات سحب مفتوحة.</p>}</div>
       </div>
-      <div className="panel"><div className="panel-head"><h3><GitCommit size={17}/> آخر commit</h3></div>{latest ? <><a href={latest.html_url} target="_blank" rel="noreferrer"><code>{latest.sha.slice(0, 7)}</code></a><p>{latest.commit.message.split('\\n')[0]}</p></> : <p className="muted">لا توجد commits متاحة.</p>}</div>
+      <div className="panel"><div className="panel-head"><h3><GitCommit size={17}/> آخر commit</h3></div>{latest ? <><a href={latest.html_url} target="_blank" rel="noreferrer"><code>{latest.sha.slice(0, 7)}</code></a><p>{latest.commit.message.split('\n')[0]}</p></> : <p className="muted">لا توجد commits متاحة.</p>}</div>
     </div>}
     <style>{`
       .ai-engineer-panel{display:grid;gap:16px}.ai-engineer-hero{display:grid;gap:15px}
