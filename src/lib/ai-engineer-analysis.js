@@ -50,3 +50,49 @@ export function summarizeScan(result) {
   if (result.completed === 0 && result.failed > 0) parts.push('لم تكتمل قراءة أي ملف؛ لا تعتبر غياب المؤشرات نتيجة نظيفة.');
   return parts.join(' ');
 }
+
+
+/**
+ * A deliberately small, secret-free scan snapshot. Finding identities omit snippets and line
+ * numbers so harmless line shifts do not look like a new issue.
+ * @typedef {{repository:string,branch:string,scannedAt:string,completed:number,failed:number,omitted:number,truncated:boolean,findings:number,findingKeys:string[],complete:boolean}} ScanRecord
+ */
+/** @param {{repository:string,branch:string,scannedAt:string,completed:number,failed:number,omitted:number,truncated:boolean,findings:Array<{path:string,rule:string}>}} input @returns {ScanRecord} */
+export function buildScanRecord(input) {
+  const findingKeys = [...new Set(input.findings.map(item => input.repository + '|' + input.branch + '|' + item.path + '|' + item.rule))].sort();
+  return {
+    repository: input.repository,
+    branch: input.branch,
+    scannedAt: input.scannedAt,
+    completed: input.completed,
+    failed: input.failed,
+    omitted: input.omitted,
+    truncated: input.truncated,
+    findings: input.findings.length,
+    findingKeys,
+    complete: input.failed === 0 && input.omitted === 0 && !input.truncated
+  };
+}
+
+/**
+ * Only complete scans of the same repository and branch can establish additions/removals.
+ * @param {ScanRecord} current
+ * @param {ScanRecord} previous
+ */
+export function compareScanRecords(current, previous) {
+  if (current.repository !== previous.repository || current.branch !== previous.branch) {
+    return { comparable: false, reason: 'يجب أن يكون الفحصان للمستودع والفرع نفسيهما.', added: 0, persistent: 0, removed: 0 };
+  }
+  if (!current.complete || !previous.complete) {
+    return { comparable: false, reason: 'أحد الفحصين جزئي؛ أُوقفت مقارنة الاختفاء والإضافة لتجنب اعتبار الملفات غير المقروءة إصلاحًا.', added: 0, persistent: 0, removed: 0 };
+  }
+  const currentKeys = new Set(current.findingKeys);
+  const previousKeys = new Set(previous.findingKeys);
+  return {
+    comparable: true,
+    reason: '',
+    added: [...currentKeys].filter(key => !previousKeys.has(key)).length,
+    persistent: [...currentKeys].filter(key => previousKeys.has(key)).length,
+    removed: [...previousKeys].filter(key => !currentKeys.has(key)).length
+  };
+}
