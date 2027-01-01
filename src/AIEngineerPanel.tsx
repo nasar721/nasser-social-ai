@@ -25,11 +25,27 @@ const rules = [
   { rule: 'debug-log', pattern: /\bconsole\.(?:log|debug)\s*\(/, severity: 'معلومة' as const, explanation: 'راجع سجل التصحيح قبل الإصدار، وتأكد من عدم طباعة بيانات خاصة.' },
   { rule: 'todo-marker', pattern: /\bTODO\b|\bFIXME\b/, severity: 'معلومة' as const, explanation: 'يوجد عنصر عمل مؤجل يحتاج إلى مراجعة بشرية.' }
 ];
+type Recommendation = { id: string; priority: 'عالية' | 'متوسطة' | 'منخفضة'; title: string; reason: string; action: string; count: number };
+function buildRecommendations(findings: Finding[]): Recommendation[] {
+  const definitions: Omit<Recommendation, 'count'>[] = [
+    { id: 'dynamic-code', priority: 'عالية', title: 'مراجعة تنفيذ النصوص الديناميكية', reason: 'رُصد استخدام eval؛ قد يؤدي إلى تنفيذ نص غير موثوق إذا وصل إليه مدخل خارجي.', action: 'تتبّع مصدر النص، وأزل eval إن لم تكن هناك ضرورة موثقة، واستخدم تحليلًا أو تحويلًا آمنًا للبيانات.' },
+    { id: 'html-injection', priority: 'عالية', title: 'مراجعة نقاط إدخال HTML', reason: 'رُصد تعامل مباشر مع HTML؛ مستوى الخطر يعتمد على مصدر المحتوى وآلية تنقيته.', action: 'فضّل عرض النص كنص عادي، أو استخدم مكتبة تنقية موثوقة مع سياسة سماح محددة واختبارات.' },
+    { id: 'debug-log', priority: 'متوسطة', title: 'مراجعة سجلات التصحيح', reason: 'رُصدت استدعاءات console.log أو console.debug.', action: 'تأكد من عدم طباعة رموز أو بيانات مستخدمين، واستخدم نظام logging مضبوطًا لبيئة الإنتاج.' },
+    { id: 'todo-marker', priority: 'منخفضة', title: 'فرز عناصر العمل المؤجلة', reason: 'رُصدت علامات TODO أو FIXME في الشيفرة.', action: 'حوّل العناصر المهمة إلى مهام واضحة بمالك وأولوية ومعيار إغلاق.' }
+  ];
+  return definitions.map(item => ({ ...item, count: findings.filter(finding => finding.rule === item.id).length })).filter(item => item.count > 0).sort((a,b) => ({'عالية':0,'متوسطة':1,'منخفضة':2}[a.priority] - {'عالية':0,'متوسطة':1,'منخفضة':2}[b.priority]));
+}
+function redactSnippet(line: string): string {
+  return line
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization)\s*[:=]\s*)(['"])[^'"]{4,}\2/gi, '$1$2[مخفي]$2')
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,})\b/g, '[محتوى حساس مخفي]')
+    .slice(0, 180);
+}
 function analyzeSource(path: string, source: string): Finding[] {
   const findings: Finding[] = [];
   source.split(/\r?\n/).forEach((line, index) => {
     for (const rule of rules) {
-      if (rule.pattern.test(line)) findings.push({ path, line: index + 1, rule: rule.rule, severity: rule.severity, snippet: line.trim().slice(0, 180), explanation: rule.explanation });
+      if (rule.pattern.test(line)) findings.push({ path, line: index + 1, rule: rule.rule, severity: rule.severity, snippet: redactSnippet(line.trim()), explanation: rule.explanation });
     }
   });
   return findings;
@@ -159,6 +175,15 @@ export default function AIEngineerPanel() {
           {architecture.truncated && <p className="ai-engineer-scan-note">شجرة GitHub مقتطعة؛ هذا الملخص جزئي.</p>}
         </>}
       </div>
+      {findings.length > 0 && <div className="panel ai-engineer-recommendations">
+        <div className="panel-head"><div><h3><ShieldCheck size={18}/> خطة المراجعة المقترحة</h3><p>توصيات مرتبة حسب الأولوية بناءً على المؤشرات التي رصدها الفحص الحالي.</p></div><span className="status">{buildRecommendations(findings).length} فئات</span></div>
+        <div className="ai-engineer-recommendation-summary"><strong>{findings.filter(item=>item.severity==='مراجعة').length} مؤشرًا يحتاج مراجعة</strong><span> · </span><span>{findings.filter(item=>item.severity==='معلومة').length} مؤشرًا معلوماتيًا</span></div>
+        <ol className="ai-engineer-recommendation-list">{buildRecommendations(findings).map((item,index)=><li key={item.id}>
+          <div className="ai-engineer-recommendation-title"><span className="ai-engineer-step">{index+1}</span><strong>{item.title}</strong><span className={item.priority==='عالية'?'status ai-engineer-priority-high':item.priority==='متوسطة'?'status ai-engineer-priority-medium':'status'}>{item.priority} · {item.count}</span></div>
+          <p>{item.reason}</p><div><strong>الخطوة المقترحة:</strong> {item.action}</div>
+        </li>)}</ol>
+        <small className="muted">هذه خطة فرز ومراجعة وليست إصلاحًا تلقائيًا. لا تُغيّر التوصيات أي ملف ولا تنشئ طلب سحب أو تنفّذ أوامر.</small>
+      </div>}
       <div className="panel ai-engineer-source-review">
         <div className="panel-head"><div><h3><ScanSearch size={18}/> التحليل الساكن لملفات المصدر</h3><p>مؤشرات أولية فقط وليست تدقيقًا أمنيًا أو حكمًا بوجود ثغرة.</p></div><button className="primary" type="button" onClick={scanSource} disabled={scanning}>{scanning ? <RefreshCw size={16} className="spin"/> : <FileCode2 size={16}/>} {scanning ? 'جارٍ تحليل الملفات...' : 'حلّل ملفات src/'}</button></div>
         <small className="muted">حدود الفحص: أول 25 ملفًا من TypeScript/JavaScript داخل src/، بحد أقصى 120 كيلوبايت للملف. القواعد تبحث عن eval وحقن HTML وسجلات التصحيح وعلامات TODO/FIXME. قد تظهر نتائج إيجابية كاذبة.</small>
