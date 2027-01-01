@@ -1,56 +1,57 @@
 import { useState, type FormEvent } from 'react';
-import { GitBranch, GitCommit, GitPullRequest, ExternalLink, RefreshCw, ShieldCheck, Search, AlertCircle } from 'lucide-react';
+import { GitBranch, GitCommit, GitPullRequest, ExternalLink, RefreshCw, ShieldCheck, Search, AlertCircle, ScanSearch, FileCode2 } from 'lucide-react';
 
-type RepoInfo = {
-  full_name: string;
-  html_url: string;
-  description: string | null;
-  default_branch: string;
-  visibility?: string;
-  private: boolean;
-  stargazers_count: number;
-  forks_count: number;
-  open_issues_count: number;
-  updated_at: string;
-};
+type RepoInfo = { full_name: string; html_url: string; description: string | null; default_branch: string; visibility?: string; private: boolean; stargazers_count: number; forks_count: number; open_issues_count: number; updated_at: string };
 type BranchInfo = { name: string; protected: boolean };
 type PullInfo = { number: number; title: string; html_url: string; draft: boolean; state: string };
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
-
+type Finding = { path: string; line: number; rule: string; severity: 'مراجعة' | 'معلومة'; snippet: string; explanation: string };
+type TreeEntry = { path: string; type: string; size?: number };
 const API = 'https://api.github.com';
 const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
-
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { headers });
   if (!response.ok) {
-    if (response.status === 404) throw new Error('المستودع غير موجود أو غير عام.');
+    if (response.status === 404) throw new Error('المستودع أو الملف غير موجود أو غير عام.');
     if (response.status === 403 || response.status === 429) throw new Error('بلغت واجهة GitHub حد الطلبات المسموح مؤقتًا. حاول لاحقًا.');
     throw new Error('تعذر جلب بيانات GitHub (' + response.status + ').');
   }
   return response.json() as Promise<T>;
 }
-
+const rules = [
+  { rule: 'dynamic-code', pattern: /\beval\s*\(/, severity: 'مراجعة' as const, explanation: 'استخدام eval قد ينفذ نصًا كشيفرة؛ تحقق من مصدر المدخلات وضرورة الاستخدام.' },
+  { rule: 'html-injection', pattern: /dangerouslySetInnerHTML|\.innerHTML\s*=/, severity: 'مراجعة' as const, explanation: 'تعامل مباشر مع HTML قد يسبب XSS إذا لم يكن المحتوى موثوقًا أو معقمًا.' },
+  { rule: 'debug-log', pattern: /\bconsole\.(?:log|debug)\s*\(/, severity: 'معلومة' as const, explanation: 'راجع سجل التصحيح قبل الإصدار، وتأكد من عدم طباعة بيانات خاصة.' },
+  { rule: 'todo-marker', pattern: /\bTODO\b|\bFIXME\b/, severity: 'معلومة' as const, explanation: 'يوجد عنصر عمل مؤجل يحتاج إلى مراجعة بشرية.' }
+];
+function analyzeSource(path: string, source: string): Finding[] {
+  const findings: Finding[] = [];
+  source.split(/\r?\n/).forEach((line, index) => {
+    for (const rule of rules) {
+      if (rule.pattern.test(line)) findings.push({ path, line: index + 1, rule: rule.rule, severity: rule.severity, snippet: line.trim().slice(0, 180), explanation: rule.explanation });
+    }
+  });
+  return findings;
+}
 export default function AIEngineerPanel() {
   const [repository, setRepository] = useState('nasar721/nasser-social-ai');
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState('');
+  const [scanNote, setScanNote] = useState('');
   const [repo, setRepo] = useState<RepoInfo | null>(null);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [pulls, setPulls] = useState<PullInfo[]>([]);
   const [latest, setLatest] = useState<CommitInfo | null>(null);
   const [checkedAt, setCheckedAt] = useState('');
-
+  const [findings, setFindings] = useState<Finding[]>([]);
   async function inspect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = repository.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
     const parts = value.split('/');
-    if (parts.length !== 2 || !parts.every(part => /^[A-Za-z0-9_.-]{1,100}$/.test(part))) {
-      setError('أدخل اسم المستودع بصيغة owner/repository أو رابط GitHub عام.');
-      return;
-    }
+    if (parts.length !== 2 || !parts.every(part => /^[A-Za-z0-9_.-]{1,100}$/.test(part))) { setError('أدخل اسم المستودع بصيغة owner/repository أو رابط GitHub عام.'); return; }
     const path = parts.map(encodeURIComponent).join('/');
-    setBusy(true);
-    setError('');
+    setBusy(true); setError(''); setScanNote(''); setFindings([]);
     try {
       const [repoData, branchData, pullData, commitData] = await Promise.all([
         getJson<RepoInfo>(`${API}/repos/${path}`),
@@ -58,22 +59,42 @@ export default function AIEngineerPanel() {
         getJson<PullInfo[]>(`${API}/repos/${path}/pulls?state=open&per_page=100`),
         getJson<CommitInfo[]>(`${API}/repos/${path}/commits?per_page=1`)
       ]);
-      setRepo(repoData);
-      setBranches(branchData);
-      setPulls(pullData);
-      setLatest(commitData[0] ?? null);
-      setCheckedAt(new Date().toLocaleString('ar'));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'حدث خطأ غير متوقع أثناء الفحص.');
-    } finally {
-      setBusy(false);
-    }
+      setRepo(repoData); setBranches(branchData); setPulls(pullData); setLatest(commitData[0] ?? null); setCheckedAt(new Date().toLocaleString('ar'));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'حدث خطأ غير متوقع أثناء الفحص.'); }
+    finally { setBusy(false); }
   }
-
+  async function scanSource() {
+    if (!repo) return;
+    setScanning(true); setError(''); setFindings([]); setScanNote('');
+    try {
+      const branch = encodeURIComponent(repo.default_branch);
+      const tree = await getJson<{ tree: TreeEntry[]; truncated?: boolean }>(`${API}/repos/${repo.full_name}/git/trees/${branch}?recursive=1`);
+      const candidates = tree.tree.filter(item => item.type === 'blob' && item.path.startsWith('src/') && /\.(?:ts|tsx|js|jsx)$/.test(item.path) && !/\.(?:test|spec)\./.test(item.path) && (item.size ?? 0) <= 120000).slice(0, 25);
+      const scanned: Finding[] = [];
+      let completed = 0;
+      for (let offset = 0; offset < candidates.length; offset += 5) {
+        const batch = candidates.slice(offset, offset + 5);
+        const results = await Promise.all(batch.map(async file => {
+          const url = `https://raw.githubusercontent.com/${repo.full_name}/${branch}/${file.path.split('/').map(encodeURIComponent).join('/')}`;
+          const response = await fetch(url);
+          if (!response.ok) return [];
+          const source = await response.text();
+          if (source.length > 120000) return [];
+          completed += 1;
+          return analyzeSource(file.path, source);
+        }));
+        scanned.push(...results.flat());
+      }
+      setFindings(scanned);
+      const omitted = Math.max(0, tree.tree.filter(item => item.type === 'blob' && item.path.startsWith('src/') && /\.(?:ts|tsx|js|jsx)$/.test(item.path)).length - candidates.length);
+      setScanNote(`فُحص ${completed} ملفًا من مجلد src/؛ ${scanned.length} مؤشرًا للمراجعة.${omitted ? ` لم يُفحص ${omitted} ملفًا بسبب حدود الحجم أو العدد.` : ''}${tree.truncated ? ' أعادت GitHub شجرة ملفات مقتطعة؛ النتائج جزئية.' : ''}`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر إكمال التحليل الساكن.'); }
+    finally { setScanning(false); }
+  }
   return <section className="ai-engineer-panel">
     <div className="panel ai-engineer-hero">
-      <div className="ai-engineer-heading"><span className="ai-engineer-icon"><GitBranch size={24}/></span><div><h2>مهندس NASSER AI للبرمجيات</h2><p>فحص أولي للمستودعات العامة وقراءة حالتها من GitHub دون إجراء أي تعديل.</p></div></div>
-      <div className="ai-engineer-safety"><ShieldCheck size={17}/><span>وضع قراءة فقط: لا يكتب إلى GitHub، ولا ينشئ فروعًا أو طلبات دمج، ولا يشغّل كودًا.</span></div>
+      <div className="ai-engineer-heading"><span className="ai-engineer-icon"><GitBranch size={24}/></span><div><h2>مهندس NASSER AI للبرمجيات</h2><p>فحص المستودعات العامة وتحليل ساكن محدود لملفات المصدر.</p></div></div>
+      <div className="ai-engineer-safety"><ShieldCheck size={17}/><span>قراءة فقط: لا يعدّل الملفات أو ينشئ فروعًا أو يدمج أو ينشر أو يشغّل الشيفرة. لا يقرأ الأسرار أو ملفات الإعداد خارج src/.</span></div>
       <form className="ai-engineer-form" onSubmit={inspect}>
         <label htmlFor="ai-engineer-repository">مستودع GitHub</label>
         <div><input id="ai-engineer-repository" value={repository} onChange={event => setRepository(event.target.value)} placeholder="owner/repository" autoComplete="off" spellCheck={false}/><button className="primary" type="submit" disabled={busy}>{busy ? <RefreshCw size={16} className="spin"/> : <Search size={16}/>} {busy ? 'جارٍ الفحص...' : 'افحص المستودع'}</button></div>
@@ -97,6 +118,12 @@ export default function AIEngineerPanel() {
         <div className="panel"><div className="panel-head"><h3><GitPullRequest size={17}/> طلبات السحب المفتوحة</h3></div>{pulls.length ? <ul className="ai-engineer-list">{pulls.map(pull => <li key={pull.number}><a href={pull.html_url} target="_blank" rel="noreferrer">#{pull.number} · {pull.title}</a>{pull.draft && <span className="status">مسودة</span>}</li>)}</ul> : <p className="muted">لا توجد طلبات سحب مفتوحة.</p>}</div>
       </div>
       <div className="panel"><div className="panel-head"><h3><GitCommit size={17}/> آخر commit</h3></div>{latest ? <><a href={latest.html_url} target="_blank" rel="noreferrer"><code>{latest.sha.slice(0, 7)}</code></a><p>{latest.commit.message.split('\n')[0]}</p></> : <p className="muted">لا توجد commits متاحة.</p>}</div>
+      <div className="panel ai-engineer-source-review">
+        <div className="panel-head"><div><h3><ScanSearch size={18}/> التحليل الساكن لملفات المصدر</h3><p>مؤشرات أولية فقط وليست تدقيقًا أمنيًا أو حكمًا بوجود ثغرة.</p></div><button className="primary" type="button" onClick={scanSource} disabled={scanning}>{scanning ? <RefreshCw size={16} className="spin"/> : <FileCode2 size={16}/>} {scanning ? 'جارٍ تحليل الملفات...' : 'حلّل ملفات src/'}</button></div>
+        <small className="muted">حدود الفحص: أول 25 ملفًا من TypeScript/JavaScript داخل src/، بحد أقصى 120 كيلوبايت للملف. القواعد تبحث عن eval وحقن HTML وسجلات التصحيح وعلامات TODO/FIXME. قد تظهر نتائج إيجابية كاذبة.</small>
+        {scanNote && <p className="ai-engineer-scan-note">{scanNote}</p>}
+        {findings.length > 0 ? <ul className="ai-engineer-findings">{findings.map((item, index) => <li key={item.path + item.line + item.rule + index}><div><a href={`https://github.com/${repo.full_name}/blob/${encodeURIComponent(repo.default_branch)}/${item.path}#L${item.line}`} target="_blank" rel="noreferrer"><code>{item.path}:{item.line}</code></a><span className={item.severity === 'مراجعة' ? 'status ai-engineer-review' : 'status'}>{item.severity}</span></div><strong>{item.rule}</strong><p>{item.explanation}</p><code className="ai-engineer-snippet">{item.snippet}</code></li>)}</ul> : scanNote ? <p className="muted">لم تُكتشف مؤشرات ضمن القواعد المحدودة. هذا لا يثبت خلو المشروع من المشكلات.</p> : null}
+      </div>
     </div>}
     <style>{`
       .ai-engineer-panel{display:grid;gap:16px}.ai-engineer-hero{display:grid;gap:15px}
@@ -111,7 +138,12 @@ export default function AIEngineerPanel() {
       .ai-engineer-list a{color:inherit;text-decoration:none}.ai-engineer-list a:hover{text-decoration:underline}.ai-engineer-value{font-size:18px!important}
       .ai-engineer-panel .panel-head h3{display:flex;align-items:center;gap:7px}
       .ai-engineer-panel .spin{animation:ai-engineer-spin 1s linear infinite}@keyframes ai-engineer-spin{to{transform:rotate(360deg)}}
-      @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}}
+      .ai-engineer-source-review{display:grid;gap:12px}.ai-engineer-source-review .panel-head{align-items:flex-start;gap:12px}.ai-engineer-source-review .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}
+      .ai-engineer-scan-note{margin:0;font-size:13px;color:var(--muted,#777)}.ai-engineer-findings{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+      .ai-engineer-findings li{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;display:grid;gap:7px;min-width:0}
+      .ai-engineer-findings li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-findings p{margin:0;font-size:13px;color:var(--muted,#777)}
+      .ai-engineer-snippet{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:var(--text,#333)}.ai-engineer-review{background:rgba(190,35,48,.12);color:#a52a2a}
+      @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}.ai-engineer-source-review .panel-head{flex-direction:column}.ai-engineer-source-review .panel-head button{width:100%}}
     `}</style>
   </section>;
 }
