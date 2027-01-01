@@ -160,6 +160,7 @@ export default function AIEngineerPanel() {
 
   function downloadSafeDiff(finding: Finding) {
     const proposal = buildSafeDiffProposal(finding);
+    if (!proposal) return;
     const validation = validateSafeDiffProposal(finding, proposal);
     if (!validation.valid) { setHistoryNotice('تعذر تنزيل المقترح: ' + validation.reason); return; }
     const blob = new Blob([proposal.diff], { type: 'text/x-diff;charset=utf-8' });
