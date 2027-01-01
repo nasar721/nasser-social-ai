@@ -153,3 +153,33 @@ test('evidence report handles partial scans without claiming a clean result', as
   assert.equal(report.scan.failedFiles, 1);
   assert.equal(report.comparison.comparable, false);
 });
+
+
+test('creates human-reviewed fix plans for supported indicators without copying source snippets', async () => {
+  const { analyzeSource, buildFixPlans } = await import('../src/lib/ai-engineer-analysis.js');
+  const findings = analyzeSource('src/example.ts', [
+    'const result = eval(input);',
+    'node.innerHTML = value;',
+    'console.log(secret);',
+    '// TODO: finish this'
+  ].join('\\n'));
+  const plans = buildFixPlans(findings);
+  assert.equal(plans.length, 4);
+  assert.equal(plans[0].rule, 'dynamic-code');
+  assert.equal(plans[0].requiresHumanReview, true);
+  assert.equal(plans[0].canAutoApply, false);
+  assert.match(plans[0].after, /محلل بيانات/);
+  assert.match(plans[1].after, /textContent/);
+  assert.match(plans[2].after, /logger/);
+  assert.match(plans[3].after, /معيار قبول/);
+  assert.equal(JSON.stringify(plans).includes('secret'), false);
+  assert.equal(JSON.stringify(plans).includes('snippet'), false);
+});
+
+test('returns no fix plan for unsupported finding rules', async () => {
+  const { buildFixPlans } = await import('../src/lib/ai-engineer-analysis.js');
+  assert.deepEqual(buildFixPlans([{
+    path: 'src/a.ts', line: 1, rule: 'unknown-rule', severity: 'معلومة',
+    snippet: 'private data', explanation: 'unknown'
+  }]), []);
+});
