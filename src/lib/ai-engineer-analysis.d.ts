@@ -41,3 +41,10 @@ export function buildEvidenceReport(input: {
   comparison?: { comparable: boolean; reason: string; added: number; persistent: number; removed: number } | null;
   summary: string;
 }): { json: string; markdown: string };
+
+export type FixPlan = {
+  id: string; path: string; line: number; rule: string;
+  severity: Finding['severity']; title: string; before: string; after: string;
+  rationale: string; steps: string[]; requiresHumanReview: true; canAutoApply: false;
+};
+export function buildFixPlans(findings: Finding[]): FixPlan[];
