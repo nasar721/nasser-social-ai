@@ -224,7 +224,7 @@ test('rejects unsafe, complex, redacted, or unsupported diff candidates', async 
     'console.log(secret);',
     'console.log("x", value);',
     'console.log([محتوى حساس مخفي]);',
-    'console.log("a very long line that cannot be safely reviewed because the available snippet is truncated and does not represent the entire original source line");'
+    'console.log("' + 'x'.repeat(190) + '");'
   ]) assert.equal(buildSafeDiffProposal({ ...base, snippet }), null);
   assert.equal(buildSafeDiffProposal({ ...base, path: 'outside/example.ts', snippet: 'console.log("x");' }), null);
   assert.equal(buildSafeDiffProposal({ ...base, path: 'src/../secrets.txt', snippet: 'console.log("x");' }), null);
