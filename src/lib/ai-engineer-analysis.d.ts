@@ -64,3 +64,7 @@ export type SafeDiffProposal = {
   requiresHumanReview: true; canAutoApply: false;
 };
 export function buildSafeDiffProposal(finding: Finding): SafeDiffProposal | null;
+
+export function validateSafeDiffProposal(finding: Finding, proposal: SafeDiffProposal | null): {
+  valid: boolean; reason: string;
+};

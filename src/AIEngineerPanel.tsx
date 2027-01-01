@@ -5,7 +5,7 @@ type RepoInfo = { full_name: string; html_url: string; description: string | nul
 type BranchInfo = { name: string; protected: boolean };
 type PullInfo = { number: number; title: string; html_url: string; draft: boolean; state: string };
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
-import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, buildFixPlans, buildFixReviewId, buildFixReviewSummary, buildSafeDiffProposal, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
+import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, buildFixPlans, buildFixReviewId, buildFixReviewSummary, buildSafeDiffProposal, validateSafeDiffProposal, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
 type TreeEntry = { path: string; type: string; size?: number };
 type Architecture = { totalFiles: number; folders: string[]; extensions: { name: string; count: number }[]; keyFiles: string[]; truncated: boolean };
 const API = 'https://api.github.com';
@@ -161,6 +161,8 @@ export default function AIEngineerPanel() {
   function downloadSafeDiff(finding: Finding) {
     const proposal = buildSafeDiffProposal(finding);
     if (!proposal) return;
+    const validation = validateSafeDiffProposal(finding, proposal);
+    if (!validation.valid) { setHistoryNotice('تعذر تنزيل المقترح: ' + validation.reason); return; }
     const blob = new Blob([proposal.diff], { type: 'text/x-diff;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -256,7 +258,7 @@ export default function AIEngineerPanel() {
         {findings.length > 0 ? <ul className="ai-engineer-findings">{findings.map((item, index) => <li key={item.path + item.line + item.rule + index}><div><a href={`https://github.com/${repo.full_name}/blob/${encodeURIComponent(repo.default_branch)}/${item.path}#L${item.line}`} target="_blank" rel="noreferrer"><code>{item.path}:{item.line}</code></a><span className={item.severity === 'مراجعة' ? 'status ai-engineer-review' : 'status'}>{item.severity}</span></div><strong>{item.rule}</strong><p>{item.explanation}</p><code className="ai-engineer-snippet">{item.snippet}</code></li>)}</ul> : scanNote ? <p className="muted">لم تُكتشف مؤشرات ضمن القواعد المحدودة. هذا لا يثبت خلو المشروع من المشكلات.</p> : null}
         {findings.length > 0 && <div className="ai-engineer-fix-plans">
           <div className="panel-head"><div><h4>مقترحات الإصلاح ومعاينة قبل/بعد</h4><p>خطط إرشادية مرتبطة بكل مؤشر؛ ليست تعديلات جاهزة للتطبيق.</p><p>مراجعة محلية: {fixReviewSummary.reviewed} من {fixReviewSummary.total} · متبقي {fixReviewSummary.pending}</p></div><button type="button" className="outline ai-engineer-clear-history" onClick={clearFixPlanReviews} disabled={reviewedFixPlanIds.length === 0}>مسح علامات المراجعة</button></div>
-          {fixPlans.map((plan, planIndex) => { const reviewId = fixPlanIds[planIndex]; const reviewed = reviewedFixPlanIds.includes(reviewId); const diffProposal = buildSafeDiffProposal(findings[planIndex]); return <article className="ai-engineer-fix-plan" key={plan.id}>
+          {fixPlans.map((plan, planIndex) => { const reviewId = fixPlanIds[planIndex]; const reviewed = reviewedFixPlanIds.includes(reviewId); const diffProposal = buildSafeDiffProposal(findings[planIndex]); const diffValidation = validateSafeDiffProposal(findings[planIndex], diffProposal); return <article className="ai-engineer-fix-plan" key={plan.id}>
             <div className="ai-engineer-fix-plan-head"><strong>{plan.title}</strong><a href={`https://github.com/${repo.full_name}/blob/${encodeURIComponent(repo.default_branch)}/${plan.path}#L${plan.line}`} target="_blank" rel="noreferrer"><code>{plan.path}:{plan.line}</code></a></div>
             <p>{plan.rationale}</p>
             <div className="ai-engineer-before-after">
@@ -264,11 +266,12 @@ export default function AIEngineerPanel() {
               <div><span>بعد — الاتجاه المقترح</span><code>{plan.after}</code></div>
             </div>
             <ol>{plan.steps.map((step,index)=><li key={index}>{step}</li>)}</ol>
-            {diffProposal && <div className="ai-engineer-diff-preview">
+            {diffProposal && diffValidation.valid && <div className="ai-engineer-diff-preview">
               <div className="ai-engineer-diff-head"><strong>Diff مقترح — حذف سطر سجل تصحيح مستقل</strong><button type="button" className="outline" onClick={() => downloadSafeDiff(findings[planIndex])}><Download size={14}/> تنزيل ملف Diff</button></div>
               <pre>{diffProposal.diff}</pre>
               <small className="muted">معاينة مرتبطة بالنسخة {diffProposal.sourceSha.slice(0, 12)}؛ تُرفض عند اختلاف السطر أو وجود تنقيح حساس. تنزيل للمراجعة فقط ولا يُطبّق تلقائيًا.</small>
             </div>}
+            {diffProposal && !diffValidation.valid && <small className="muted" role="status">تعذر إتاحة التنزيل: {diffValidation.reason}</small>}
             <label className="ai-engineer-review-mark"><input type="checkbox" checked={reviewed} onChange={event => setFixPlanReviewed(reviewId, event.target.checked)}/> راجعت هذا المقترح في سياق الملف</label>
             <small className="muted">علامة مراجعة محلية فقط؛ لا تعني الموافقة على التغيير أو تطبيقه أو تأكيد الإصلاح.</small>
           </article>; })}

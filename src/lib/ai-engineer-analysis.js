@@ -296,3 +296,57 @@ export function buildSafeDiffProposal(finding) {
     canAutoApply: false
   };
 }
+
+
+/** Validate a review-only diff: exactly one deletion from the inspected source line. */
+export function validateSafeDiffProposal(finding, proposal) {
+  const reject = reason => ({ valid: false, reason });
+  if (!finding || !proposal) return reject('بيانات المقترح غير مكتملة.');
+  const path = finding.path;
+  if (typeof path !== 'string' || !path.startsWith('src/') || path.startsWith('/') ||
+      path.includes('\\') || /[\r\n\0]/.test(path)) return reject('مسار الملف غير آمن.');
+  const segments = path.split('/');
+  if (segments.length < 2 || segments.some(part =>
+    !part || part === '.' || part === '..' || !/^[A-Za-z0-9._-]+$/.test(part)
+  )) return reject('المسار يجب أن يكون نسبيًا داخل src/ دون مقاطع غير مسموحة.');
+  if (proposal.path !== path) return reject('مسار المقترح لا يطابق مسار نتيجة الفحص.');
+  if (!Number.isSafeInteger(finding.line) || finding.line < 1 || proposal.line !== finding.line) {
+    return reject('رقم السطر غير صالح أو لا يطابق نتيجة الفحص.');
+  }
+  if (!/^[a-f0-9]{40}$/i.test(finding.sourceSha || '') || proposal.sourceSha !== finding.sourceSha) {
+    return reject('تعذر التحقق من نسخة المصدر المحددة.');
+  }
+  if (finding.rule !== 'debug-log' || typeof finding.sourceLine !== 'string' ||
+      !finding.sourceLine || finding.sourceLine.length >= 180 || /[\r\n\0]/.test(finding.sourceLine)) {
+    return reject('السطر الأصلي غير صالح لهذا النوع من المقترحات.');
+  }
+  const trimmed = finding.sourceLine.trim();
+  if (!trimmed || redactSnippet(trimmed) !== trimmed || finding.snippet !== trimmed ||
+      proposal.removedLine !== finding.sourceLine) {
+    return reject('السطر لا يطابق النص المفحوص أو يحتوي محتوى منقحًا.');
+  }
+  const statement = /^\s*console\.(?:log|debug)\(\s*(?:(?:'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*"|true|false|null|undefined|\d+(?:\.\d+)?)\s*)?\)\s*;?\s*$/;
+  if (!statement.test(finding.sourceLine)) return reject('نوع التعليمة خارج نطاق Diff المحدود.');
+  if (typeof proposal.diff !== 'string' || proposal.diff.length > 1200 ||
+      !proposal.diff.endsWith('\n') || /[\r\0]/.test(proposal.diff)) {
+    return reject('بنية ملف Diff غير صالحة.');
+  }
+  const expectedHunk = '@@ -' + finding.line + ',1 +' + Math.max(0, finding.line - 1) + ',0 @@';
+  const expectedLines = [
+    'diff --git a/' + path + ' b/' + path,
+    '--- a/' + path,
+    '+++ b/' + path,
+    expectedHunk,
+    '-' + finding.sourceLine,
+    ''
+  ];
+  const actualLines = proposal.diff.split('\n');
+  if (actualLines.length !== expectedLines.length ||
+      actualLines.some((line, index) => line !== expectedLines[index])) {
+    return reject('يجب أن يحتوي Diff على حذف سطر واحد فقط وبالرؤوس ورقم السطر المتوقعين.');
+  }
+  if (proposal.requiresHumanReview !== true || proposal.canAutoApply !== false) {
+    return reject('يجب أن يبقى المقترح للمراجعة البشرية فقط.');
+  }
+  return { valid: true, reason: '' };
+}
