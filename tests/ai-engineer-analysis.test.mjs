@@ -322,7 +322,7 @@ test('rejects provenance manifests with mismatched metadata or injected source f
   const manifest = buildSafeDiffProvenanceManifest({ repository: 'owner/repo', finding, proposal });
   assert.ok(manifest);
   assert.equal(validateSafeDiffProvenanceManifest(finding, proposal, { ...manifest, line: 3 }).valid, false);
-  assert.equal(validateSafeDiffProvenanceManifest(finding, proposal, { ...manifest, repository: 'owner/other' }).valid, true);
+  assert.equal(validateSafeDiffProvenanceManifest(finding, proposal, { ...manifest, repository: 'owner/other' }, 'owner/repo').valid, false);
   assert.equal(validateSafeDiffProvenanceManifest(finding, proposal, { ...manifest, sourceLine: finding.sourceLine }).valid, false);
   assert.equal(buildSafeDiffProvenanceManifest({ repository: '../repo', finding, proposal }), null);
   assert.equal(buildSafeDiffProvenanceManifest({ repository: 'owner/repo', finding, proposal, generatedAt: 'invalid' }), null);
