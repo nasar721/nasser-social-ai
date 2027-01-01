@@ -33,3 +33,11 @@ export function buildScanRecord(input: {
 export function compareScanRecords(current: ScanRecord, previous: ScanRecord): {
   comparable: boolean; reason: string; added: number; persistent: number; removed: number;
 };
+
+export function buildEvidenceReport(input: {
+  record: ScanRecord;
+  findings: Finding[];
+  recommendations: Recommendation[];
+  comparison?: { comparable: boolean; reason: string; added: number; persistent: number; removed: number } | null;
+  summary: string;
+}): { json: string; markdown: string };
