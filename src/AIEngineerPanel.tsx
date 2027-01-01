@@ -196,6 +196,27 @@ export default function AIEngineerPanel() {
         <small className="muted">حدود الفحص: أول 25 ملفًا من TypeScript/JavaScript داخل src/، بحد أقصى 120 كيلوبايت للملف. القواعد تبحث عن eval وحقن HTML وسجلات التصحيح وعلامات TODO/FIXME. قد تظهر نتائج إيجابية كاذبة.</small>
         {scanNote && <p className="ai-engineer-scan-note">{scanNote}</p>}
         {findings.length > 0 ? <ul className="ai-engineer-findings">{findings.map((item, index) => <li key={item.path + item.line + item.rule + index}><div><a href={`https://github.com/${repo.full_name}/blob/${encodeURIComponent(repo.default_branch)}/${item.path}#L${item.line}`} target="_blank" rel="noreferrer"><code>{item.path}:{item.line}</code></a><span className={item.severity === 'مراجعة' ? 'status ai-engineer-review' : 'status'}>{item.severity}</span></div><strong>{item.rule}</strong><p>{item.explanation}</p><code className="ai-engineer-snippet">{item.snippet}</code></li>)}</ul> : scanNote ? <p className="muted">لم تُكتشف مؤشرات ضمن القواعد المحدودة. هذا لا يثبت خلو المشروع من المشكلات.</p> : null}
+        <div className="ai-engineer-history">
+          <div className="panel-head"><div><h4>سجل الفحوصات والمقارنة</h4><p>آخر 10 فحوصات محفوظة على هذا الجهاز، دون مقتطفات شيفرة أو رموز وصول.</p></div><button type="button" className="outline ai-engineer-clear-history" onClick={clearScanHistory} disabled={scanHistory.length === 0}>مسح السجل</button></div>
+          {scanComparison && <div className="ai-engineer-history-comparison">
+            {scanComparison.comparable ? <>
+              <strong>مقارنة الفحص الحالي بالسابق</strong>
+              <div className="stats">
+                <article className="stat"><div className="stat-top">مؤشرات جديدة</div><strong>{scanComparison.added}</strong></article>
+                <article className="stat"><div className="stat-top">مستمرة</div><strong>{scanComparison.persistent}</strong></article>
+                <article className="stat"><div className="stat-top">لم تعد مرصودة</div><strong>{scanComparison.removed}</strong></article>
+              </div>
+              <small className="muted">«لم تعد مرصودة» لا تعني إصلاحًا مؤكدًا؛ يلزم التحقق من التغيير ومراجعته.</small>
+            </> : <p className="ai-engineer-scan-note">{scanComparison.reason}</p>}
+          </div>}
+          {historyNotice && <p className="ai-engineer-scan-note" role="status">{historyNotice}</p>}
+          {scanHistory.filter(item => item.repository === repo.full_name && item.branch === repo.default_branch).length > 0
+            ? <ul className="ai-engineer-history-list">{scanHistory.filter(item => item.repository === repo.full_name && item.branch === repo.default_branch).map((item,index)=><li key={item.scannedAt + index}>
+              <div><strong>{new Date(item.scannedAt).toLocaleString('ar')}</strong><span className={item.complete ? 'status' : 'status ai-engineer-review'}>{item.complete ? 'مكتمل' : 'جزئي'}</span></div>
+              <small>{item.completed} ملف مقروء · {item.findings} مؤشر · {item.failed} فشل · {item.omitted} متروك</small>
+            </li>)}</ul>
+            : <p className="muted">لا يوجد سجل لهذا المستودع والفرع بعد. شغّل التحليل لإضافة أول نتيجة.</p>}
+        </div>
       </div>
     </div>}
     <style>{`
@@ -216,7 +237,7 @@ export default function AIEngineerPanel() {
       .ai-engineer-findings li{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;display:grid;gap:7px;min-width:0}
       .ai-engineer-findings li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-findings p{margin:0;font-size:13px;color:var(--muted,#777)}
       .ai-engineer-snippet{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:var(--text,#333)}.ai-engineer-review{background:rgba(190,35,48,.12);color:#a52a2a}
-      @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}.ai-engineer-source-review .panel-head,.ai-engineer-architecture .panel-head{flex-direction:column}.ai-engineer-source-review .panel-head button,.ai-engineer-architecture .panel-head button{width:100%}}
+      @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}.ai-engineer-source-review .panel-head,.ai-engineer-architecture .panel-head{flex-direction:column}.ai-engineer-source-review .panel-head button,.ai-engineer-architecture .panel-head button{width:100%}.ai-engineer-history .panel-head{flex-direction:row}.ai-engineer-history-comparison .stats{grid-template-columns:1fr}}
     `}</style>
   </section>;
 }
