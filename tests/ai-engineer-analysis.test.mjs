@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeSource, buildRecommendations, redactSnippet } from '../src/lib/ai-engineer-analysis.js';
+import { analyzeSource, buildRecommendations, redactSnippet, summarizeScan } from '../src/lib/ai-engineer-analysis.js';
 
 test('detects supported indicators with accurate line numbers', () => {
   const findings = analyzeSource('src/example.ts', [
@@ -45,4 +45,22 @@ test('redacts supported key-value credentials and common token prefixes', () => 
 
 test('bounds displayed snippets to 180 characters', () => {
   assert.equal(redactSnippet('x'.repeat(250)).length, 180);
+});
+
+
+test('reports complete scans distinctly from partial scans', () => {
+  assert.equal(
+    summarizeScan({ completed: 4, failed: 0, omitted: 0, truncated: false, findings: 2 }),
+    'فُحص 4 ملفًا من مجلد src/؛ 2 مؤشرًا للمراجعة.'
+  );
+  const partial = summarizeScan({ completed: 3, failed: 2, omitted: 4, truncated: true, findings: 1 });
+  assert.match(partial, /تعذّر جلب أو قراءة 2 ملفًا؛ النتائج جزئية/);
+  assert.match(partial, /لم يُفحص 4 ملفًا بسبب حدود الحجم أو العدد/);
+  assert.match(partial, /شجرة ملفات مقتطعة/);
+});
+
+test('does not imply a clean result when every source fetch failed', () => {
+  const summary = summarizeScan({ completed: 0, failed: 5, omitted: 0, truncated: false, findings: 0 });
+  assert.match(summary, /لم تكتمل قراءة أي ملف/);
+  assert.match(summary, /لا تعتبر غياب المؤشرات نتيجة نظيفة/);
 });
