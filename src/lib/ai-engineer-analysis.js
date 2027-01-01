@@ -245,3 +245,17 @@ export function buildFixPlans(findings) {
     };
   }).filter(Boolean);
 }
+
+
+/** Stable, source-free identity for a human review decision. */
+export function buildFixReviewId(input) {
+  const plan = input.plan;
+  return [input.repository, input.branch, input.commitSha, plan.path, plan.line, plan.rule].join('|');
+}
+
+/** Summarize review marks without treating them as approval or a verified fix. */
+export function buildFixReviewSummary(planIds, reviewedIds) {
+  const known = new Set(planIds);
+  const reviewed = new Set(reviewedIds.filter(id => known.has(id))).size;
+  return { total: planIds.length, reviewed, pending: Math.max(0, planIds.length - reviewed) };
+}
