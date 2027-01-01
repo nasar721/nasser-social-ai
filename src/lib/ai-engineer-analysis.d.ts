@@ -68,3 +68,9 @@ export function buildSafeDiffProposal(finding: Finding): SafeDiffProposal | null
 export function validateSafeDiffProposal(finding: Finding, proposal: SafeDiffProposal | null): {
   valid: boolean; reason: string;
 };
+
+export function validateSafeDiffSourceSnapshot(
+  finding: Finding,
+  proposal: SafeDiffProposal | null,
+  sourceText: string
+): { valid: boolean; reason: string };

@@ -5,7 +5,7 @@ type RepoInfo = { full_name: string; html_url: string; description: string | nul
 type BranchInfo = { name: string; protected: boolean };
 type PullInfo = { number: number; title: string; html_url: string; draft: boolean; state: string };
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
-import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, buildFixPlans, buildFixReviewId, buildFixReviewSummary, buildSafeDiffProposal, validateSafeDiffProposal, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
+import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, buildFixPlans, buildFixReviewId, buildFixReviewSummary, buildSafeDiffProposal, validateSafeDiffProposal, validateSafeDiffSourceSnapshot, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
 type TreeEntry = { path: string; type: string; size?: number };
 type Architecture = { totalFiles: number; folders: string[]; extensions: { name: string; count: number }[]; keyFiles: string[]; truncated: boolean };
 const API = 'https://api.github.com';
@@ -25,6 +25,7 @@ export default function AIEngineerPanel() {
   const [repository, setRepository] = useState('nasar721/nasser-social-ai');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [diffDownloadBusy, setDiffDownloadBusy] = useState(false);
   const [error, setError] = useState('');
   const [scanNote, setScanNote] = useState('');
   const [repo, setRepo] = useState<RepoInfo | null>(null);
@@ -158,20 +159,37 @@ export default function AIEngineerPanel() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function downloadSafeDiff(finding: Finding) {
+  async function downloadSafeDiff(finding: Finding) {
+    if (!repo || diffDownloadBusy) return;
     const proposal = buildSafeDiffProposal(finding);
     if (!proposal) return;
-    const validation = validateSafeDiffProposal(finding, proposal);
-    if (!validation.valid) { setHistoryNotice('تعذر تنزيل المقترح: ' + validation.reason); return; }
-    const blob = new Blob([proposal.diff], { type: 'text/x-diff;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'nasser-safe-review-' + proposal.path.split('/').pop() + '-' + proposal.line + '.diff';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const structural = validateSafeDiffProposal(finding, proposal);
+    if (!structural.valid) { setHistoryNotice('تعذر تنزيل المقترح: ' + structural.reason); return; }
+    setDiffDownloadBusy(true);
+    setHistoryNotice('');
+    try {
+      const rawPath = proposal.path.split('/').map(encodeURIComponent).join('/');
+      const sourceUrl = 'https://raw.githubusercontent.com/' + repo.full_name + '/' +
+        encodeURIComponent(proposal.sourceSha) + '/' + rawPath;
+      const response = await fetch(sourceUrl);
+      if (!response.ok) throw new Error('تعذر استرجاع نسخة المصدر المحددة من GitHub (' + response.status + ').');
+      const sourceText = await response.text();
+      const snapshot = validateSafeDiffSourceSnapshot(finding, proposal, sourceText);
+      if (!snapshot.valid) { setHistoryNotice('تعذر تنزيل المقترح: ' + snapshot.reason); return; }
+      const blob = new Blob([proposal.diff], { type: 'text/x-diff;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'nasser-safe-review-' + proposal.path.split('/').pop() + '-' + proposal.line + '.diff';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setHistoryNotice(cause instanceof Error ? cause.message : 'تعذر التحقق من نسخة المصدر قبل التنزيل.');
+    } finally {
+      setDiffDownloadBusy(false);
+    }
   }
 
   async function mapArchitecture() {
@@ -267,9 +285,9 @@ export default function AIEngineerPanel() {
             </div>
             <ol>{plan.steps.map((step,index)=><li key={index}>{step}</li>)}</ol>
             {diffProposal && diffValidation.valid && <div className="ai-engineer-diff-preview">
-              <div className="ai-engineer-diff-head"><strong>Diff مقترح — حذف سطر سجل تصحيح مستقل</strong><button type="button" className="outline" onClick={() => downloadSafeDiff(findings[planIndex])}><Download size={14}/> تنزيل ملف Diff</button></div>
+              <div className="ai-engineer-diff-head"><strong>Diff مقترح — حذف سطر سجل تصحيح مستقل</strong><button type="button" className="outline" onClick={() => downloadSafeDiff(findings[planIndex])} disabled={diffDownloadBusy}><Download size={14}/> {diffDownloadBusy ? 'جارٍ التحقق…' : 'تحقق ثم تنزيل Diff'}</button></div>
               <pre>{diffProposal.diff}</pre>
-              <small className="muted">معاينة مرتبطة بالنسخة {diffProposal.sourceSha.slice(0, 12)}؛ تُرفض عند اختلاف السطر أو وجود تنقيح حساس. تنزيل للمراجعة فقط ولا يُطبّق تلقائيًا.</small>
+              <small className="muted">تُعاد قراءة الملف من commit المحدد والتحقق من تطابق السطر قبل كل تنزيل. لا يُحفظ نص المصدر ولا يُطبّق المقترح تلقائيًا.</small>
             </div>}
             {diffProposal && !diffValidation.valid && <small className="muted" role="status">تعذر إتاحة التنزيل: {diffValidation.reason}</small>}
             <label className="ai-engineer-review-mark"><input type="checkbox" checked={reviewed} onChange={event => setFixPlanReviewed(reviewId, event.target.checked)}/> راجعت هذا المقترح في سياق الملف</label>

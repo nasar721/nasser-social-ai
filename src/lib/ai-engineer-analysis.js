@@ -350,3 +350,22 @@ export function validateSafeDiffProposal(finding, proposal) {
   }
   return { valid: true, reason: '' };
 }
+
+
+/**
+ * Re-check the inspected line against a freshly fetched immutable commit snapshot.
+ * The caller must fetch the file by proposal.sourceSha; this helper never stores source text.
+ */
+export function validateSafeDiffSourceSnapshot(finding, proposal, sourceText) {
+  const structural = validateSafeDiffProposal(finding, proposal);
+  if (!structural.valid) return structural;
+  if (typeof sourceText !== 'string' || sourceText.length > 120000) {
+    return { valid: false, reason: 'تعذر قراءة نسخة المصدر المحددة بأمان.' };
+  }
+  const lines = sourceText.split(/\r?\n/);
+  const actualLine = lines[finding.line - 1];
+  if (typeof actualLine !== 'string' || actualLine !== finding.sourceLine) {
+    return { valid: false, reason: 'تغيّر السطر الأصلي أو لم يعد يطابق نسخة الفحص؛ أعد فحص المستودع.' };
+  }
+  return { valid: true, reason: '' };
+}
