@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { GitBranch, GitCommit, GitPullRequest, ExternalLink, RefreshCw, ShieldCheck, Search, AlertCircle, ScanSearch, FileCode2 } from 'lucide-react';
+import { GitBranch, GitCommit, GitPullRequest, ExternalLink, RefreshCw, ShieldCheck, Search, AlertCircle, ScanSearch, FileCode2, Download } from 'lucide-react';
 
 type RepoInfo = { full_name: string; html_url: string; description: string | null; default_branch: string; visibility?: string; private: boolean; stargazers_count: number; forks_count: number; open_issues_count: number; updated_at: string };
 type BranchInfo = { name: string; protected: boolean };
 type PullInfo = { number: number; title: string; html_url: string; draft: boolean; state: string };
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
-import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
+import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
 type TreeEntry = { path: string; type: string; size?: number };
 type Architecture = { totalFiles: number; folders: string[]; extensions: { name: string; count: number }[]; keyFiles: string[]; truncated: boolean };
 const API = 'https://api.github.com';
@@ -117,6 +117,26 @@ export default function AIEngineerPanel() {
     try { localStorage.removeItem(SCAN_HISTORY_KEY); setHistoryNotice('مُسح سجل الفحوصات المحفوظ على هذا الجهاز.'); }
     catch { setHistoryNotice('تعذر مسح السجل من مساحة التخزين المحلية.'); }
   }
+  function exportEvidenceReport(format: 'json' | 'markdown') {
+    const record = scanHistory.find(item => item.repository === repo?.full_name && item.branch === repo?.default_branch);
+    if (!record || !repo) return;
+    const report = buildEvidenceReport({
+      record, findings, recommendations: buildRecommendations(findings),
+      comparison: scanComparison, summary: scanNote
+    });
+    const content = format === 'json' ? report.json : report.markdown;
+    const mime = format === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8';
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'nasser-ai-evidence-' + new Date(record.scannedAt).toISOString().slice(0,10) + '.' + (format === 'json' ? 'json' : 'md');
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async function mapArchitecture() {
     if (!repo) return;
     setArchitectureBusy(true); setError(''); setArchitecture(null);
@@ -194,7 +214,7 @@ export default function AIEngineerPanel() {
       <div className="panel ai-engineer-source-review">
         <div className="panel-head"><div><h3><ScanSearch size={18}/> التحليل الساكن لملفات المصدر</h3><p>مؤشرات أولية فقط وليست تدقيقًا أمنيًا أو حكمًا بوجود ثغرة.</p></div><button className="primary" type="button" onClick={scanSource} disabled={scanning}>{scanning ? <RefreshCw size={16} className="spin"/> : <FileCode2 size={16}/>} {scanning ? 'جارٍ تحليل الملفات...' : 'حلّل ملفات src/'}</button></div>
         <small className="muted">حدود الفحص: أول 25 ملفًا من TypeScript/JavaScript داخل src/، بحد أقصى 120 كيلوبايت للملف. القواعد تبحث عن eval وحقن HTML وسجلات التصحيح وعلامات TODO/FIXME. قد تظهر نتائج إيجابية كاذبة.</small>
-        {scanNote && <p className="ai-engineer-scan-note">{scanNote}</p>}
+        {scanNote && <div className="ai-engineer-report-export"><p className="ai-engineer-scan-note">{scanNote}</p><div><button type="button" className="outline" onClick={() => exportEvidenceReport('markdown')} disabled={!scanHistory.some(item => item.repository === repo.full_name && item.branch === repo.default_branch)}><Download size={15}/> تقرير Markdown</button><button type="button" className="outline" onClick={() => exportEvidenceReport('json')} disabled={!scanHistory.some(item => item.repository === repo.full_name && item.branch === repo.default_branch)}><Download size={15}/> تقرير JSON</button></div></div>}
         {findings.length > 0 ? <ul className="ai-engineer-findings">{findings.map((item, index) => <li key={item.path + item.line + item.rule + index}><div><a href={`https://github.com/${repo.full_name}/blob/${encodeURIComponent(repo.default_branch)}/${item.path}#L${item.line}`} target="_blank" rel="noreferrer"><code>{item.path}:{item.line}</code></a><span className={item.severity === 'مراجعة' ? 'status ai-engineer-review' : 'status'}>{item.severity}</span></div><strong>{item.rule}</strong><p>{item.explanation}</p><code className="ai-engineer-snippet">{item.snippet}</code></li>)}</ul> : scanNote ? <p className="muted">لم تُكتشف مؤشرات ضمن القواعد المحدودة. هذا لا يثبت خلو المشروع من المشكلات.</p> : null}
         <div className="ai-engineer-history">
           <div className="panel-head"><div><h4>سجل الفحوصات والمقارنة</h4><p>آخر 10 فحوصات محفوظة على هذا الجهاز، دون مقتطفات شيفرة أو رموز وصول.</p></div><button type="button" className="outline ai-engineer-clear-history" onClick={clearScanHistory} disabled={scanHistory.length === 0}>مسح السجل</button></div>
@@ -233,7 +253,7 @@ export default function AIEngineerPanel() {
       .ai-engineer-panel .panel-head h3{display:flex;align-items:center;gap:7px}
       .ai-engineer-panel .spin{animation:ai-engineer-spin 1s linear infinite}@keyframes ai-engineer-spin{to{transform:rotate(360deg)}}
       .ai-engineer-architecture{display:grid;gap:12px}.ai-engineer-architecture .panel-head{align-items:flex-start;gap:12px}.ai-engineer-architecture .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}.ai-engineer-source-review{display:grid;gap:12px}.ai-engineer-source-review .panel-head{align-items:flex-start;gap:12px}.ai-engineer-source-review .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}
-      .ai-engineer-scan-note{margin:0;font-size:13px;color:var(--muted,#777)}.ai-engineer-findings{list-style:none;padding:0;margin:0;display:grid;gap:12px}\n      .ai-engineer-history{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--border,#ddd)}.ai-engineer-history .panel-head{align-items:center}.ai-engineer-history .panel-head h4{margin:0}.ai-engineer-history .panel-head p{margin:4px 0 0;color:var(--muted,#777);font-size:12px}.ai-engineer-history-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}.ai-engineer-history-list li{display:grid;gap:4px;padding:9px 0;border-bottom:1px solid var(--border,#ddd)}.ai-engineer-history-list li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-history-list small{color:var(--muted,#777)}.ai-engineer-history-comparison{display:grid;gap:8px;padding:10px;border-radius:9px;background:rgba(80,110,160,.07)}.ai-engineer-history-comparison .stats{grid-template-columns:repeat(3,minmax(0,1fr))}.ai-engineer-clear-history{white-space:nowrap}
+      .ai-engineer-scan-note{margin:0;font-size:13px;color:var(--muted,#777)}.ai-engineer-report-export{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.ai-engineer-report-export>div{display:flex;gap:8px;flex-wrap:wrap}.ai-engineer-report-export button{display:inline-flex;align-items:center;gap:6px}.ai-engineer-findings{list-style:none;padding:0;margin:0;display:grid;gap:12px}\n      .ai-engineer-history{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--border,#ddd)}.ai-engineer-history .panel-head{align-items:center}.ai-engineer-history .panel-head h4{margin:0}.ai-engineer-history .panel-head p{margin:4px 0 0;color:var(--muted,#777);font-size:12px}.ai-engineer-history-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}.ai-engineer-history-list li{display:grid;gap:4px;padding:9px 0;border-bottom:1px solid var(--border,#ddd)}.ai-engineer-history-list li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-history-list small{color:var(--muted,#777)}.ai-engineer-history-comparison{display:grid;gap:8px;padding:10px;border-radius:9px;background:rgba(80,110,160,.07)}.ai-engineer-history-comparison .stats{grid-template-columns:repeat(3,minmax(0,1fr))}.ai-engineer-clear-history{white-space:nowrap}
       .ai-engineer-findings li{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;display:grid;gap:7px;min-width:0}
       .ai-engineer-findings li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-findings p{margin:0;font-size:13px;color:var(--muted,#777)}
       .ai-engineer-snippet{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:var(--text,#333)}.ai-engineer-review{background:rgba(190,35,48,.12);color:#a52a2a}

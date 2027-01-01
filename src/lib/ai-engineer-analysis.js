@@ -96,3 +96,99 @@ export function compareScanRecords(current, previous) {
     removed: [...previousKeys].filter(key => !currentKeys.has(key)).length
   };
 }
+
+
+/**
+ * Build an exportable evidence report without source snippets, credentials, or raw finding keys.
+ * @param {{record:ScanRecord,findings:Finding[],recommendations:Recommendation[],comparison?:{comparable:boolean,reason:string,added:number,persistent:number,removed:number}|null,summary:string}} input
+ */
+export function buildEvidenceReport(input) {
+  const safeFindings = input.findings.map(item => ({
+    path: item.path,
+    line: item.line,
+    rule: item.rule,
+    severity: item.severity,
+    explanation: item.explanation
+  }));
+  const data = {
+    reportType: 'NASSER AI Software Engineer Evidence Report',
+    generatedAt: new Date().toISOString(),
+    repository: input.record.repository,
+    branch: input.record.branch,
+    scannedAt: input.record.scannedAt,
+    scan: {
+      completedFiles: input.record.completed,
+      failedFiles: input.record.failed,
+      omittedFiles: input.record.omitted,
+      treeTruncated: input.record.truncated,
+      complete: input.record.complete,
+      findingCount: input.record.findings
+    },
+    summary: input.summary,
+    findings: safeFindings,
+    recommendations: input.recommendations.map(item => ({
+      priority: item.priority, title: item.title, reason: item.reason,
+      action: item.action, count: item.count
+    })),
+    comparison: input.comparison ? {
+      comparable: input.comparison.comparable,
+      reason: input.comparison.reason,
+      added: input.comparison.added,
+      persistent: input.comparison.persistent,
+      noLongerObserved: input.comparison.removed
+    } : null,
+    limitations: [
+      'Static heuristic indicators only; not a security audit or proof of a vulnerability.',
+      'A finding no longer observed is not a confirmed fix.',
+      'The report excludes source snippets, credentials, tokens, and raw finding identities.'
+    ]
+  };
+  const safe = value => String(value ?? '').replace(/[\\`*_{}\[\]()#+.!|>~-]/g, '\\$&');
+  const lines = [
+    '# NASSER AI — Evidence Report',
+    '',
+    '- Repository: ' + safe(data.repository),
+    '- Branch: ' + safe(data.branch),
+    '- Scanned at: ' + safe(data.scannedAt),
+    '- Report generated: ' + safe(data.generatedAt),
+    '',
+    '## Scan summary',
+    '',
+    safe(input.summary),
+    '',
+    '- Files read: ' + data.scan.completedFiles,
+    '- Files failed: ' + data.scan.failedFiles,
+    '- Files omitted: ' + data.scan.omittedFiles,
+    '- Tree truncated: ' + data.scan.treeTruncated,
+    '- Scan complete: ' + data.scan.complete,
+    '- Findings: ' + data.scan.findingCount,
+    '',
+    '## Findings',
+    ''
+  ];
+  if (safeFindings.length) {
+    for (const item of safeFindings) {
+      lines.push('- **' + safe(item.rule) + '** — ' + safe(item.severity) + ' — ' + safe(item.path) + ':' + item.line);
+      lines.push('  ' + safe(item.explanation));
+    }
+  } else lines.push('No indicators were reported by the configured rules.');
+  lines.push('', '## Recommendations', '');
+  if (data.recommendations.length) {
+    for (const item of data.recommendations) {
+      lines.push('- **' + safe(item.priority) + ': ' + safe(item.title) + '** (' + item.count + ')');
+      lines.push('  Reason: ' + safe(item.reason));
+      lines.push('  Suggested review: ' + safe(item.action));
+    }
+  } else lines.push('No recommendations were generated.');
+  lines.push('', '## Previous scan comparison', '');
+  if (data.comparison) {
+    if (data.comparison.comparable) {
+      lines.push('- New indicators: ' + data.comparison.added);
+      lines.push('- Persistent indicators: ' + data.comparison.persistent);
+      lines.push('- No longer observed: ' + data.comparison.noLongerObserved);
+      lines.push('- Note: no longer observed does not mean confirmed fixed.');
+    } else lines.push('Comparison unavailable: ' + safe(data.comparison.reason));
+  } else lines.push('No previous comparable scan was available.');
+  lines.push('', '## Limitations', '', ...data.limitations.map(item => '- ' + safe(item)), '');
+  return { json: JSON.stringify(data, null, 2), markdown: lines.join('\n') };
+}

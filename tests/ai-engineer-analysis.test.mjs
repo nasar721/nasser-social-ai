@@ -115,3 +115,41 @@ test('withholds comparison when either scan is partial or repository/branch diff
   const otherBranch = { ...complete, branch: 'develop' };
   assert.equal(compareScanRecords(otherBranch, complete).comparable, false);
 });
+
+
+test('builds Markdown and JSON evidence reports without source snippets or secret-like fields', async () => {
+  const { buildEvidenceReport, buildScanRecord, analyzeSource, buildRecommendations } = await import('../src/lib/ai-engineer-analysis.js');
+  const findings = analyzeSource('src/example.ts', "console.log('review me');");
+  const record = buildScanRecord({
+    repository: 'owner/repo', branch: 'main', scannedAt: '2027-01-02T00:00:00.000Z',
+    completed: 1, failed: 0, omitted: 0, truncated: false,
+    findings: findings.map(item => ({ path: item.path, rule: item.rule }))
+  });
+  const report = buildEvidenceReport({
+    record, findings, recommendations: buildRecommendations(findings),
+    comparison: { comparable: true, reason: '', added: 1, persistent: 0, removed: 0 },
+    summary: 'One file scanned.'
+  });
+  const data = JSON.parse(report.json);
+  assert.match(report.markdown, /NASSER AI/);
+  assert.equal(data.findings.length, 1);
+  assert.equal('snippet' in data.findings[0], false);
+  assert.equal(report.json.includes('review me'), false);
+  assert.equal(data.comparison.added, 1);
+  assert.match(report.markdown, /does not mean confirmed fixed/);
+});
+
+test('evidence report handles partial scans without claiming a clean result', async () => {
+  const { buildEvidenceReport, buildScanRecord } = await import('../src/lib/ai-engineer-analysis.js');
+  const record = buildScanRecord({
+    repository: 'owner/repo', branch: 'main', scannedAt: '2027-01-02T00:00:00.000Z',
+    completed: 0, failed: 1, omitted: 2, truncated: true, findings: []
+  });
+  const report = JSON.parse(buildEvidenceReport({
+    record, findings: [], recommendations: [], summary: 'Partial scan; not a clean result.',
+    comparison: { comparable: false, reason: 'Partial scan.', added: 0, persistent: 0, removed: 0 }
+  }).json);
+  assert.equal(report.scan.complete, false);
+  assert.equal(report.scan.failedFiles, 1);
+  assert.equal(report.comparison.comparable, false);
+});
