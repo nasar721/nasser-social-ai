@@ -28,5 +28,10 @@
     "typescript": "~5.8.3",
     "vite": "^6.3.5",
     "@capacitor/cli": "^7.4.3"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "8.2.3"
+    }
   }
 }
