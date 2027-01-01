@@ -271,7 +271,7 @@ export function buildSafeDiffProposal(finding) {
   if (finding.path.split('/').includes('..') || /[\r\n\0]/.test(finding.path)) return null;
   const line = finding.snippet;
   if (!line || line.length >= 180 || /\[(?:مخفي|محتوى حساس مخفي)\]/.test(line)) return null;
-  const statement = /^\s*console\.(?:log|debug)\(\s*(?:(?:'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*"|true|false|null|undefined|[A-Za-z_$][\w$]*|\d+(?:\.\d+)?)\s*)?\)\s*;?\s*$/;
+  const statement = /^\s*console\.(?:log|debug)\(\s*(?:(?:'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*"|true|false|null|undefined\d+(?:\.\d+)?)\s*)?\)\s*;?\s*$/;
   if (!statement.test(line)) return null;
   const oldStart = finding.line;
   const newStart = Math.max(0, oldStart - 1);
