@@ -5,7 +5,7 @@ type RepoInfo = { full_name: string; html_url: string; description: string | nul
 type BranchInfo = { name: string; protected: boolean };
 type PullInfo = { number: number; title: string; html_url: string; draft: boolean; state: string };
 type CommitInfo = { sha: string; html_url: string; commit: { message: string; author?: { date?: string } } };
-import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, buildFixPlans, buildFixReviewId, buildFixReviewSummary, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
+import { analyzeSource, buildRecommendations, summarizeScan, buildScanRecord, compareScanRecords, buildEvidenceReport, buildFixPlans, buildFixReviewId, buildFixReviewSummary, buildSafeDiffProposal, type Finding, type ScanRecord } from './lib/ai-engineer-analysis.js';
 type TreeEntry = { path: string; type: string; size?: number };
 type Architecture = { totalFiles: number; folders: string[]; extensions: { name: string; count: number }[]; keyFiles: string[]; truncated: boolean };
 const API = 'https://api.github.com';
@@ -88,7 +88,8 @@ export default function AIEngineerPanel() {
     if (!repo) return;
     setScanning(true); setError(''); setFindings([]); setScanNote(''); setScanComparison(null); setHistoryNotice('');
     try {
-      const branch = encodeURIComponent(repo.default_branch);
+      const scanRef = latest?.sha || repo.default_branch;
+      const branch = encodeURIComponent(scanRef);
       const tree = await getJson<{ tree: TreeEntry[]; truncated?: boolean }>(`${API}/repos/${repo.full_name}/git/trees/${branch}?recursive=1`);
       const candidates = tree.tree.filter(item => item.type === 'blob' && item.path.startsWith('src/') && /\.(?:ts|tsx|js|jsx)$/.test(item.path) && !/\.(?:test|spec)\./.test(item.path) && (item.size ?? 0) <= 120000).slice(0, 25);
       const scanned: Finding[] = [];
@@ -151,6 +152,20 @@ export default function AIEngineerPanel() {
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = 'nasser-ai-evidence-' + new Date(record.scannedAt).toISOString().slice(0,10) + '.' + (format === 'json' ? 'json' : 'md');
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadSafeDiff(finding: Finding) {
+    const proposal = buildSafeDiffProposal(finding);
+    if (!proposal) return;
+    const blob = new Blob([proposal.diff], { type: 'text/x-diff;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'nasser-safe-review-' + proposal.path.split('/').pop() + '-' + proposal.line + '.diff';
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -241,7 +256,7 @@ export default function AIEngineerPanel() {
         {findings.length > 0 ? <ul className="ai-engineer-findings">{findings.map((item, index) => <li key={item.path + item.line + item.rule + index}><div><a href={`https://github.com/${repo.full_name}/blob/${encodeURIComponent(repo.default_branch)}/${item.path}#L${item.line}`} target="_blank" rel="noreferrer"><code>{item.path}:{item.line}</code></a><span className={item.severity === 'مراجعة' ? 'status ai-engineer-review' : 'status'}>{item.severity}</span></div><strong>{item.rule}</strong><p>{item.explanation}</p><code className="ai-engineer-snippet">{item.snippet}</code></li>)}</ul> : scanNote ? <p className="muted">لم تُكتشف مؤشرات ضمن القواعد المحدودة. هذا لا يثبت خلو المشروع من المشكلات.</p> : null}
         {findings.length > 0 && <div className="ai-engineer-fix-plans">
           <div className="panel-head"><div><h4>مقترحات الإصلاح ومعاينة قبل/بعد</h4><p>خطط إرشادية مرتبطة بكل مؤشر؛ ليست تعديلات جاهزة للتطبيق.</p><p>مراجعة محلية: {fixReviewSummary.reviewed} من {fixReviewSummary.total} · متبقي {fixReviewSummary.pending}</p></div><button type="button" className="outline ai-engineer-clear-history" onClick={clearFixPlanReviews} disabled={reviewedFixPlanIds.length === 0}>مسح علامات المراجعة</button></div>
-          {fixPlans.map((plan, planIndex) => { const reviewId = fixPlanIds[planIndex]; const reviewed = reviewedFixPlanIds.includes(reviewId); return <article className="ai-engineer-fix-plan" key={plan.id}>
+          {fixPlans.map((plan, planIndex) => { const reviewId = fixPlanIds[planIndex]; const reviewed = reviewedFixPlanIds.includes(reviewId); const diffProposal = buildSafeDiffProposal(findings[planIndex]); return <article className="ai-engineer-fix-plan" key={plan.id}>
             <div className="ai-engineer-fix-plan-head"><strong>{plan.title}</strong><a href={`https://github.com/${repo.full_name}/blob/${encodeURIComponent(repo.default_branch)}/${plan.path}#L${plan.line}`} target="_blank" rel="noreferrer"><code>{plan.path}:{plan.line}</code></a></div>
             <p>{plan.rationale}</p>
             <div className="ai-engineer-before-after">
@@ -249,6 +264,11 @@ export default function AIEngineerPanel() {
               <div><span>بعد — الاتجاه المقترح</span><code>{plan.after}</code></div>
             </div>
             <ol>{plan.steps.map((step,index)=><li key={index}>{step}</li>)}</ol>
+            {diffProposal && <div className="ai-engineer-diff-preview">
+              <div className="ai-engineer-diff-head"><strong>Diff مقترح — حذف سطر سجل تصحيح مستقل</strong><button type="button" className="outline" onClick={() => downloadSafeDiff(findings[planIndex])}><Download size={14}/> تنزيل ملف Diff</button></div>
+              <pre>{diffProposal.diff}</pre>
+              <small className="muted">معاينة نصية فقط لنسخة commit المفحوصة؛ لم يُطبّق أي تغيير. راجع الملف والاختبارات قبل استخدام الملف يدويًا.</small>
+            </div>}
             <label className="ai-engineer-review-mark"><input type="checkbox" checked={reviewed} onChange={event => setFixPlanReviewed(reviewId, event.target.checked)}/> راجعت هذا المقترح في سياق الملف</label>
             <small className="muted">علامة مراجعة محلية فقط؛ لا تعني الموافقة على التغيير أو تطبيقه أو تأكيد الإصلاح.</small>
           </article>; })}
@@ -291,7 +311,7 @@ export default function AIEngineerPanel() {
       .ai-engineer-panel .spin{animation:ai-engineer-spin 1s linear infinite}@keyframes ai-engineer-spin{to{transform:rotate(360deg)}}
       .ai-engineer-architecture{display:grid;gap:12px}.ai-engineer-architecture .panel-head{align-items:flex-start;gap:12px}.ai-engineer-architecture .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}.ai-engineer-source-review{display:grid;gap:12px}.ai-engineer-source-review .panel-head{align-items:flex-start;gap:12px}.ai-engineer-source-review .panel-head p{margin:5px 0 0;color:var(--muted,#777);font-size:13px}
       .ai-engineer-scan-note{margin:0;font-size:13px;color:var(--muted,#777)}.ai-engineer-report-export{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.ai-engineer-report-export>div{display:flex;gap:8px;flex-wrap:wrap}.ai-engineer-report-export button{display:inline-flex;align-items:center;gap:6px}.ai-engineer-findings{list-style:none;padding:0;margin:0;display:grid;gap:12px}\n      .ai-engineer-history{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--border,#ddd)}.ai-engineer-history .panel-head{align-items:center}.ai-engineer-history .panel-head h4{margin:0}.ai-engineer-history .panel-head p{margin:4px 0 0;color:var(--muted,#777);font-size:12px}.ai-engineer-history-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}.ai-engineer-history-list li{display:grid;gap:4px;padding:9px 0;border-bottom:1px solid var(--border,#ddd)}.ai-engineer-history-list li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-history-list small{color:var(--muted,#777)}.ai-engineer-history-comparison{display:grid;gap:8px;padding:10px;border-radius:9px;background:rgba(80,110,160,.07)}.ai-engineer-history-comparison .stats{grid-template-columns:repeat(3,minmax(0,1fr))}.ai-engineer-clear-history{white-space:nowrap}
-      .ai-engineer-review-mark{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}.ai-engineer-review-mark input{width:17px;height:17px;accent-color:var(--primary,#555)}.ai-engineer-fix-plans{display:grid;gap:12px;padding-top:12px;border-top:1px solid var(--border,#ddd)}.ai-engineer-fix-plans .panel-head{align-items:flex-start}.ai-engineer-fix-plans .panel-head h4{margin:0}.ai-engineer-fix-plans .panel-head p{margin:4px 0 0;color:var(--muted,#777);font-size:12px}.ai-engineer-fix-plan{display:grid;gap:9px;padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;min-width:0}.ai-engineer-fix-plan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}.ai-engineer-fix-plan>p{margin:0;color:var(--muted,#777);font-size:13px}.ai-engineer-before-after{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ai-engineer-before-after>div{display:grid;gap:6px;padding:9px;border-radius:8px;background:var(--surface-secondary,rgba(120,120,120,.08));min-width:0}.ai-engineer-before-after span{font-size:11px;color:var(--muted,#777);font-weight:650}.ai-engineer-before-after code{white-space:normal;overflow-wrap:anywhere;font-size:12px}.ai-engineer-fix-plan ol{margin:0;padding-inline-start:20px;display:grid;gap:5px;font-size:13px}@media(max-width:600px){.ai-engineer-before-after{grid-template-columns:1fr}}.ai-engineer-findings li{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;display:grid;gap:7px;min-width:0}
+      .ai-engineer-diff-preview{display:grid;gap:8px;padding:10px;border:1px dashed var(--border,#aaa);border-radius:8px;min-width:0}.ai-engineer-diff-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.ai-engineer-diff-preview pre{margin:0;padding:10px;border-radius:6px;background:var(--surface-secondary,rgba(120,120,120,.08));font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;max-width:100%;overflow:auto}.ai-engineer-review-mark{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}.ai-engineer-review-mark input{width:17px;height:17px;accent-color:var(--primary,#555)}.ai-engineer-fix-plans{display:grid;gap:12px;padding-top:12px;border-top:1px solid var(--border,#ddd)}.ai-engineer-fix-plans .panel-head{align-items:flex-start}.ai-engineer-fix-plans .panel-head h4{margin:0}.ai-engineer-fix-plans .panel-head p{margin:4px 0 0;color:var(--muted,#777);font-size:12px}.ai-engineer-fix-plan{display:grid;gap:9px;padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;min-width:0}.ai-engineer-fix-plan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}.ai-engineer-fix-plan>p{margin:0;color:var(--muted,#777);font-size:13px}.ai-engineer-before-after{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ai-engineer-before-after>div{display:grid;gap:6px;padding:9px;border-radius:8px;background:var(--surface-secondary,rgba(120,120,120,.08));min-width:0}.ai-engineer-before-after span{font-size:11px;color:var(--muted,#777);font-weight:650}.ai-engineer-before-after code{white-space:normal;overflow-wrap:anywhere;font-size:12px}.ai-engineer-fix-plan ol{margin:0;padding-inline-start:20px;display:grid;gap:5px;font-size:13px}@media(max-width:600px){.ai-engineer-before-after{grid-template-columns:1fr}}.ai-engineer-findings li{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;display:grid;gap:7px;min-width:0}
       .ai-engineer-findings li>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.ai-engineer-findings p{margin:0;font-size:13px;color:var(--muted,#777)}
       .ai-engineer-snippet{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:var(--text,#333)}.ai-engineer-review{background:rgba(190,35,48,.12);color:#a52a2a}
       @media(max-width:700px){.ai-engineer-columns{grid-template-columns:1fr}.ai-engineer-form>div{flex-direction:column}.ai-engineer-form button{width:100%}.ai-engineer-source-review .panel-head,.ai-engineer-architecture .panel-head{flex-direction:column}.ai-engineer-source-review .panel-head button,.ai-engineer-architecture .panel-head button{width:100%}.ai-engineer-history .panel-head{flex-direction:row}.ai-engineer-history-comparison .stats{grid-template-columns:1fr}}
