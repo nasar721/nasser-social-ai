@@ -206,12 +206,13 @@ test('builds a review-only deletion diff for a simple standalone debug log', asy
   const { buildSafeDiffProposal } = await import('../src/lib/ai-engineer-analysis.js');
   const proposal = buildSafeDiffProposal({
     path: 'src/example.ts', line: 8, rule: 'debug-log', severity: 'معلومة',
-    snippet: '  console.debug("trace");', explanation: 'debug log'
+    snippet: 'console.debug("trace");', sourceLine: '  console.debug("trace");', sourceSha: 'a'.repeat(40), explanation: 'debug log'
   });
   assert.ok(proposal);
   assert.match(proposal.diff, /diff --git a\/src\/example\.ts b\/src\/example\.ts/);
   assert.match(proposal.diff, /@@ -8,1 \+7,0 @@/);
   assert.match(proposal.diff, /-  console\.debug/);
+  assert.equal(proposal.sourceSha, 'a'.repeat(40));
   assert.equal(proposal.requiresHumanReview, true);
   assert.equal(proposal.canAutoApply, false);
 });
@@ -229,4 +230,19 @@ test('rejects unsafe, complex, redacted, or unsupported diff candidates', async 
   assert.equal(buildSafeDiffProposal({ ...base, path: 'outside/example.ts', snippet: 'console.log("x");' }), null);
   assert.equal(buildSafeDiffProposal({ ...base, path: 'src/../secrets.txt', snippet: 'console.log("x");' }), null);
   assert.equal(buildSafeDiffProposal({ ...base, rule: 'dynamic-code', snippet: 'console.log("x");' }), null);
+});
+
+
+test('diff proposals require exact unredacted source line and a full commit SHA', async () => {
+  const { buildSafeDiffProposal } = await import('../src/lib/ai-engineer-analysis.js');
+  const base = {
+    path: 'src/example.ts', line: 3, rule: 'debug-log', severity: 'معلومة',
+    snippet: 'console.log("trace");', sourceLine: 'console.log("trace");',
+    sourceSha: 'b'.repeat(40), explanation: 'log'
+  };
+  assert.ok(buildSafeDiffProposal(base));
+  assert.equal(buildSafeDiffProposal({ ...base, sourceSha: 'main' }), null);
+  assert.equal(buildSafeDiffProposal({ ...base, sourceLine: "console.log('password=sensitive-value');", snippet: "console.log('password=[مخفي]');" }), null);
+  assert.equal(buildSafeDiffProposal({ ...base, snippet: 'console.log("different");' }), null);
+  assert.equal(buildSafeDiffProposal({ ...base, sourceLine: "console.log('password=sensitive-value');", snippet: "console.log('password=[مخفي]');" }), null);
 });

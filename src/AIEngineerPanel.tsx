@@ -105,7 +105,7 @@ export default function AIEngineerPanel() {
             const source = await response.text();
             if (source.length > 120000) return { findings: [] as Finding[], failed: true };
             completed += 1;
-            return { findings: analyzeSource(file.path, source), failed: false };
+            return { findings: analyzeSource(file.path, source, scanRef), failed: false };
           } catch {
             return { findings: [] as Finding[], failed: true };
           }
@@ -267,7 +267,7 @@ export default function AIEngineerPanel() {
             {diffProposal && <div className="ai-engineer-diff-preview">
               <div className="ai-engineer-diff-head"><strong>Diff مقترح — حذف سطر سجل تصحيح مستقل</strong><button type="button" className="outline" onClick={() => downloadSafeDiff(findings[planIndex])}><Download size={14}/> تنزيل ملف Diff</button></div>
               <pre>{diffProposal.diff}</pre>
-              <small className="muted">معاينة نصية فقط لنسخة commit المفحوصة؛ لم يُطبّق أي تغيير. راجع الملف والاختبارات قبل استخدام الملف يدويًا.</small>
+              <small className="muted">معاينة مرتبطة بالنسخة {diffProposal.sourceSha.slice(0, 12)}؛ تُرفض عند اختلاف السطر أو وجود تنقيح حساس. تنزيل للمراجعة فقط ولا يُطبّق تلقائيًا.</small>
             </div>}
             <label className="ai-engineer-review-mark"><input type="checkbox" checked={reviewed} onChange={event => setFixPlanReviewed(reviewId, event.target.checked)}/> راجعت هذا المقترح في سياق الملف</label>
             <small className="muted">علامة مراجعة محلية فقط؛ لا تعني الموافقة على التغيير أو تطبيقه أو تأكيد الإصلاح.</small>

@@ -21,11 +21,11 @@ export function redactSnippet(line) {
     .slice(0, 180);
 }
 /** @param {string} path @param {string} source @returns {Finding[]} */
-export function analyzeSource(path, source) {
+export function analyzeSource(path, source, sourceSha = '') {
   const findings = [];
   source.split(/\r?\n/).forEach((line, index) => {
     for (const rule of rules) {
-      if (rule.pattern.test(line)) findings.push({ path, line: index + 1, rule: rule.rule, severity: rule.severity, snippet: redactSnippet(line.trim()), explanation: rule.explanation });
+      if (rule.pattern.test(line)) findings.push({ path, line: index + 1, rule: rule.rule, severity: rule.severity, snippet: redactSnippet(line.trim()), explanation: rule.explanation, sourceLine: line, sourceSha });
     }
   });
   return findings;
@@ -269,8 +269,11 @@ export function buildFixReviewSummary(planIds, reviewedIds) {
 export function buildSafeDiffProposal(finding) {
   if (finding.rule !== 'debug-log' || !finding.path.startsWith('src/')) return null;
   if (finding.path.split('/').includes('..') || /[\r\n\0]/.test(finding.path)) return null;
-  const line = finding.snippet;
-  if (!line || line.length >= 180 || /\[(?:مخفي|محتوى حساس مخفي)\]/.test(line)) return null;
+  if (!/^[a-f0-9]{40}$/i.test(finding.sourceSha || '')) return null;
+  if (typeof finding.sourceLine !== 'string' || !finding.sourceLine || finding.sourceLine.length >= 180) return null;
+  const line = finding.sourceLine;
+  const trimmed = line.trim();
+  if (!trimmed || redactSnippet(trimmed) !== trimmed || finding.snippet !== trimmed) return null;
   const statement = /^\s*console\.(?:log|debug)\(\s*(?:(?:'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*"|true|false|null|undefined|\d+(?:\.\d+)?)\s*)?\)\s*;?\s*$/;
   if (!statement.test(line)) return null;
   const oldStart = finding.line;
@@ -286,6 +289,7 @@ export function buildSafeDiffProposal(finding) {
   return {
     path: finding.path,
     line: finding.line,
+    sourceSha: finding.sourceSha,
     diff,
     removedLine: line,
     requiresHumanReview: true,

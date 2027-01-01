@@ -5,6 +5,8 @@ export type Finding = {
   severity: 'مراجعة' | 'معلومة';
   snippet: string;
   explanation: string;
+  sourceLine?: string;
+  sourceSha?: string;
 };
 export type Recommendation = {
   id: string;
@@ -15,7 +17,7 @@ export type Recommendation = {
   count: number;
 };
 export function redactSnippet(line: string): string;
-export function analyzeSource(path: string, source: string): Finding[];
+export function analyzeSource(path: string, source: string, sourceSha?: string): Finding[];
 export function buildRecommendations(findings: Finding[]): Recommendation[];
 
 export function summarizeScan(result: { completed: number; failed: number; omitted: number; truncated: boolean; findings: number }): string;
@@ -58,7 +60,7 @@ export function buildFixReviewSummary(planIds: string[], reviewedIds: string[]):
 };
 
 export type SafeDiffProposal = {
-  path: string; line: number; diff: string; removedLine: string;
+  path: string; line: number; sourceSha: string; diff: string; removedLine: string;
   requiresHumanReview: true; canAutoApply: false;
 };
 export function buildSafeDiffProposal(finding: Finding): SafeDiffProposal | null;
