@@ -56,3 +56,9 @@ export function buildFixReviewId(input: {
 export function buildFixReviewSummary(planIds: string[], reviewedIds: string[]): {
   total: number; reviewed: number; pending: number;
 };
+
+export type SafeDiffProposal = {
+  path: string; line: number; diff: string; removedLine: string;
+  requiresHumanReview: true; canAutoApply: false;
+};
+export function buildSafeDiffProposal(finding: Finding): SafeDiffProposal | null;
