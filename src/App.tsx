@@ -19,11 +19,12 @@ const RSSPanel = lazy(() => import('./RSSPanel'));
 const AdditionalPlatformsPanel = lazy(() => import('./AdditionalPlatformsPanel'));
 const IslamicContentPanel = lazy(() => import('./IslamicContentPanel'));
 const MemoryPanel = lazy(() => import('./MemoryPanel'));
+const AIEngineerPanel = lazy(() => import('./AIEngineerPanel'));
 import { Activity, BarChart3, Bot, Brain, CalendarDays, ChevronLeft, CircleHelp, FileText, Gauge, LayoutDashboard, Link2, MessageCircle, Plus, Search, Settings, ShieldCheck, Sparkles, Users, WandSparkles, BookOpen, Upload, Download, Trash2, Save, CheckCircle2, Send, X, LoaderCircle } from 'lucide-react';
 
 type Post = { id: string; body: string; published_at?: string; permalink?: string; metrics?: Record<string, number>; source?: string };
 type Draft = { id: string; title: string; body: string; status: 'draft' | 'ready'; updatedAt: string; plannedFor?: string | null };
-const nav = [['نظرة عامة',LayoutDashboard],['منشوراتي',FileText],['مساعد المحتوى',Bot],['تحليل المحتوى',BarChart3],['منشئ المنشورات',WandSparkles],['التعليقات والجمهور',MessageCircle],['التقويم التحريري',CalendarDays],['التقارير',FileText],['المكتبة الإسلامية',BookOpen],['الذاكرة المركزية',Brain],['التكاملات',Link2],['الإعدادات',Settings]] as const;
+const nav = [['نظرة عامة',LayoutDashboard],['منشوراتي',FileText],['مساعد المحتوى',Bot],['تحليل المحتوى',BarChart3],['منشئ المنشورات',WandSparkles],['التعليقات والجمهور',MessageCircle],['التقويم التحريري',CalendarDays],['التقارير',FileText],['المكتبة الإسلامية',BookOpen],['الذاكرة المركزية',Brain],['مهندس البرمجيات AI',Bot],['التكاملات',Link2],['الإعدادات',Settings]] as const;
 const starterIdeas = ['قصة قصيرة من واقع العمل تحمل درسًا عمليًا','سؤال تفاعلي يفتح نقاشًا محترمًا مع الجمهور','معلومة مفيدة مرتبطة بمجال اهتمام متابعيك'];
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 function readStored<T>(key:string, fallback:T):T { try { const raw=localStorage.getItem(key); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } }
